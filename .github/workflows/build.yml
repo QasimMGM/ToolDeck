@@ -34,7 +34,7 @@ jobs:
           $log = "$env:RUNNER_TEMP\user.txt"
           Set-Content "$env:RUNNER_TEMP\user.cmd" "`"$exe`" real_journal --ignored --nocapture > `"$log`" 2>&1`r`necho finished >> `"$log`""
           runas /trustlevel:0x20000 "cmd /c $env:RUNNER_TEMP\user.cmd"
-          for ($i = 0; $i -lt 90; $i++) { Start-Sleep 2; if ((Test-Path $log) -and (Select-String -Quiet finished $log)) { break } }
+          for ($i = 0; $i -lt 30; $i++) { Start-Sleep 2; if ((Test-Path $log) -and (Select-String -Quiet finished $log)) { break } }
           Write-Host "--- as an ordinary user"; Get-Content $log
           if (-not (Select-String -Quiet "1 passed" $log)) { exit 1 }
       - name: Build the program and the installer

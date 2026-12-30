@@ -32,6 +32,8 @@ fn paths(a: &Value, k: &str) -> Res<Vec<PathBuf>> {
 
 impl Engine {
     pub fn new(config_dir: PathBuf) -> Self {
+        #[cfg(windows)]
+        win::quiet_drives();
         Engine { jobs: jobs::Jobs::new(), config_dir }
     }
 

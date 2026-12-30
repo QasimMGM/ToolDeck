@@ -37,6 +37,25 @@ pub fn is_inside(child: &Path, parent: &Path) -> bool {
     }
 }
 
+/// Folders that Windows or the user's account can not live without.
+pub fn is_protected(p: &Path) -> bool {
+    if p.parent().is_none() {
+        return true;
+    }
+    let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let mut keep: Vec<PathBuf> =
+        ["SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "ProgramData", "USERPROFILE"].iter().filter_map(|k| var(k)).collect();
+    if let Some(w) = var("SystemRoot") {
+        keep.extend(["System32", "SysWOW64", "WinSxS"].map(|d| w.join(d)));
+    }
+    if let Some(users) = var("USERPROFILE").and_then(|u| u.parent().map(Path::to_path_buf)) {
+        keep.push(users);
+    }
+    // The same folder can be written another way, such as C:\PROGRA~1. Removing a link to it is harmless.
+    let real = if is_real_dir(p) { fs::canonicalize(p).ok() } else { None };
+    keep.iter().any(|k| same_path(k, p) || real.as_ref().is_some_and(|r| same_path(k, r)))
+}
+
 pub fn check_name(name: &str) -> Res<()> {
     let bad = name.is_empty()
         || name == "."

@@ -89,6 +89,7 @@ const S = {
   e_exists: ['الاسم مستخدم', 'This name is already used'], e_notready: ['القرص غير جاهز', 'The drive is not ready'], e_badname: ['الاسم فيه رموز غير مسموحة', 'This name has characters that are not allowed'], e_reserved: ['ويندوز يحجز هذا الاسم', 'Windows reserves this name'],
   e_toolong: ['الاسم أو المسار أطول من المسموح', 'The name or path is too long'], e_toobig: ['الملف أكبر من حد هذا القرص (4 GB)', 'The file is over the 4 GB limit of this drive'], e_inside: ['لا يمكن وضع المجلد داخل نفسه', 'A folder can not go inside itself'],
   e_busy: ['انتظر انتهاء العمليات الجارية', 'Wait for the running operations to finish'], e_noundo: ['لا يوجد ما يمكن التراجع عنه', 'Nothing to undo'], e_notinbin: ['لم يعد في سلة المحذوفات', 'No longer in the Recycle Bin'],
+  e_protected: ['مجلد أساسي لويندوز أو لحسابك، ولا يسمح البرنامج بحذفه أو نقله', 'Windows or your account needs this folder, so it can not be deleted or moved here'],
   e_nobin: ['لا يمكن نقله إلى سلة المحذوفات (قد يكون أكبر من سعتها أو على قرص بلا سلة)، فبقي في مكانه. لحذفه استخدم الحذف النهائي.', 'It can not go to the Recycle Bin (it may be too large, or the drive has no bin), so it was left in place. Use permanent delete instead.'],
   e_clipboard: ['الحافظة مشغولة ببرنامج آخر', 'Another program is using the clipboard'], e_other: ['حدث خطأ', 'Something went wrong'],
   // settings

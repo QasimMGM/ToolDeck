@@ -29,6 +29,20 @@ fn shell_path(p: &Path) -> Vec<u16> {
     z(&p.to_string_lossy().replace('/', "\\"))
 }
 
+/// An empty card reader is not worth a "There is no disk in the drive" message.
+pub fn quiet_drives() {
+    use windows::Win32::System::Diagnostics::Debug::{SetErrorMode, SEM_FAILCRITICALERRORS, SEM_NOOPENFILEERRORBOX};
+    unsafe {
+        SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX);
+    }
+}
+
+static OWNER: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+/// The program's window. Windows wants one as the owner of what is put on the clipboard.
+pub fn set_owner(hwnd: isize) {
+    OWNER.store(hwnd, std::sync::atomic::Ordering::SeqCst);
+}
+
 pub fn com_init() {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
@@ -81,7 +95,18 @@ pub fn thumb(p: &Path, size: i32) -> Option<Vec<u8>> {
     unsafe {
         let w = shell_path(p);
         let f: IShellItemImageFactory = SHCreateItemFromParsingName(PCWSTR(w.as_ptr()), None).ok()?;
-        let bmp = f.GetImage(SIZE { cx: size, cy: size }, SIIGBF_RESIZETOFIT).ok()?;
+        let mut tries = 0;
+        let bmp = loop {
+            match f.GetImage(SIZE { cx: size, cy: size }, SIIGBF_RESIZETOFIT) {
+                Ok(b) => break b,
+                // "Not ready yet": Windows is still making it.
+                Err(e) if e.code().0 as u32 == 0x8000_000A && tries < 4 => {
+                    tries += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(40 * tries));
+                }
+                Err(_) => return None,
+            }
+        };
         let r = pixels(bmp);
         let _ = DeleteObject(bmp.into());
         let (w, h, mut v) = r?;
@@ -147,9 +172,11 @@ pub fn icon(name: &str, real: bool) -> Option<Vec<u8>> {
 struct Clip;
 impl Clip {
     fn open() -> Res<Clip> {
+        let own = OWNER.load(std::sync::atomic::Ordering::SeqCst);
+        let own = (own != 0).then_some(HWND(own as *mut _));
         // Another program may be holding it for a moment.
         for _ in 0..20 {
-            if unsafe { OpenClipboard(None) }.is_ok() {
+            if unsafe { OpenClipboard(own) }.is_ok() {
                 return Ok(Clip);
             }
             std::thread::sleep(std::time::Duration::from_millis(15));

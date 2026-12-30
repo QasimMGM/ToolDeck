@@ -114,6 +114,10 @@ fn main() {
         .setup(|app| {
             let dir = dirs::config_dir().unwrap_or_else(std::env::temp_dir).join("ToolDeck");
             app.manage::<Eng>(Arc::new(Engine::new(dir)));
+            #[cfg(windows)]
+            if let Some(h) = app.get_webview_window("main").and_then(|w| w.hwnd().ok()) {
+                tdcore::win::set_owner(h.0 as isize);
+            }
             // The interface shows the window when it is ready. If it never does, show it anyway.
             let h = app.handle().clone();
             std::thread::spawn(move || {

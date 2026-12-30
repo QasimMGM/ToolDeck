@@ -32,3 +32,5 @@ Requires Windows 10 or 11 with the WebView2 runtime (already part of Windows 11)
 ## Open source parts
 
 Tauri, windows-rs, trash-rs, encoding_rs, png (MIT / Apache 2.0), PDF.js (Apache 2.0), IBM Plex Sans Arabic (OFL 1.1).
+
+Several Windows details were learned from the source of [Octopolis](https://github.com/giran03/Octopolis) (MIT, © 2026 GuillanP).

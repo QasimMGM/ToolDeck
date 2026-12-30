@@ -90,10 +90,12 @@ impl Job {
         }
         if self.paused.load(SeqCst) {
             let mut st = self.st.lock().unwrap();
+            keep_awake(false);
             while self.paused.load(SeqCst) && !self.cancel.load(SeqCst) {
                 st.status = Status::Paused;
                 st = self.cv.wait(st).unwrap();
             }
+            keep_awake(true);
             st.status = Status::Running;
             if self.cancel.load(SeqCst) {
                 return Err(Stop);
@@ -103,6 +105,13 @@ impl Job {
     }
 
     fn ask(&self, q: Value) -> Go<(String, bool)> {
+        keep_awake(false);
+        let r = self.wait_answer(q);
+        keep_awake(true);
+        r
+    }
+
+    fn wait_answer(&self, q: Value) -> Go<(String, bool)> {
         let mut st = self.st.lock().unwrap();
         st.ask = Some(q);
         st.answer = None;
@@ -300,12 +309,14 @@ impl Jobs {
             job.st.lock().unwrap().status = Status::Running;
         }
         let mut r = Run { job, acts: vec![], conflict: None, skip_errors: false, moving: job.op == "move", undoing: false, tmp: 0 };
+        keep_awake(true);
         let end = match job.op.as_str() {
             "copy" | "move" => r.transfer(),
             "trash" => r.trash(),
             "delete" => r.delete_all(),
             _ => r.undo(),
         };
+        keep_awake(false);
         let acts = std::mem::take(&mut r.acts);
         if job.op != "undo" {
             self.push_undo(Undo { label: job.op.clone(), acts });
@@ -315,6 +326,18 @@ impl Jobs {
         st.cur.clear();
         st.status = if end.is_err() { Status::Cancelled } else { Status::Done };
     }
+}
+
+/// The computer must not go to sleep in the middle of a long copy. Windows ties this to the thread
+/// that asks, so it ends with the job; while a job waits for the user, sleeping is allowed.
+fn keep_awake(on: bool) {
+    #[cfg(windows)]
+    unsafe {
+        use windows::Win32::System::Power::*;
+        SetThreadExecutionState(if on { ES_CONTINUOUS | ES_SYSTEM_REQUIRED } else { ES_CONTINUOUS });
+    }
+    #[cfg(not(windows))]
+    let _ = on;
 }
 
 struct Run<'a> {
@@ -390,7 +413,7 @@ impl Run<'_> {
 
     fn transfer(&mut self) -> Go<()> {
         let dst = self.job.dst.clone().unwrap();
-        let src = self.job.src.clone();
+        let src = if self.moving { self.allowed() } else { self.job.src.clone() };
         let renames = self.moving && src.iter().all(|s| same_volume(s, &dst));
         if renames {
             self.job.st.lock().unwrap().total_n = src.len() as u64;
@@ -606,10 +629,19 @@ impl Run<'_> {
         Ok(Some(to))
     }
 
+    /// What may leave its place. System folders are refused, whatever the user answered before.
+    fn allowed(&self) -> Vec<PathBuf> {
+        let (no, yes): (Vec<_>, Vec<_>) = self.job.src.iter().cloned().partition(|p| is_protected(p));
+        for p in no {
+            self.job.fail(Fail::at("protected", &p));
+        }
+        yes
+    }
+
     fn trash(&mut self) -> Go<()> {
-        let src = self.job.src.clone();
+        let src = self.allowed();
         self.job.st.lock().unwrap().total_n = src.len() as u64;
-        for part in src.chunks(100) {
+        for part in src.chunks(16) {
             self.job.check()?;
             self.job.cur(&part[0]);
             if trash_many(part).is_err() {
@@ -627,7 +659,7 @@ impl Run<'_> {
     }
 
     fn delete_all(&mut self) -> Go<()> {
-        let src = self.job.src.clone();
+        let src = self.allowed();
         let (mut b, mut n) = (0, 0);
         for s in &src {
             self.scan(s, &mut b, &mut n)?;

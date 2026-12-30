@@ -21,6 +21,26 @@ pub fn same_path(a: &Path, b: &Path) -> bool {
         a == b
     }
 }
+/// The path as Windows itself writes it: short names (`RUNNER~1`) and junctions are resolved, for the
+/// part of the path that still exists. The last name stays as it is.
+pub fn full_path(p: &Path) -> std::path::PathBuf {
+    let mut rest = vec![];
+    let mut at = p;
+    while let (Some(up), Some(name)) = (at.parent(), at.file_name()) {
+        rest.push(name);
+        if let Ok(c) = std::fs::canonicalize(up) {
+            let s = c.to_string_lossy();
+            let base = match (s.strip_prefix("\\\\?\\UNC\\"), s.strip_prefix("\\\\?\\")) {
+                (Some(x), _) => std::path::PathBuf::from(format!("\\\\{x}")),
+                (_, Some(x)) => std::path::PathBuf::from(x),
+                _ => c,
+            };
+            return rest.iter().rev().fold(base, |a, n| a.join(n));
+        }
+        at = up;
+    }
+    p.into()
+}
 fn norm(p: &Path) -> String {
     let s = p.to_string_lossy().replace('/', "\\").to_lowercase();
     let s = s.strip_prefix("\\\\?\\").unwrap_or(&s).to_string();

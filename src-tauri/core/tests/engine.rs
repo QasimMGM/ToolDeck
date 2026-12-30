@@ -470,3 +470,16 @@ fn office_without_office() {
     fs::write(b.p("locked.xlsx"), b"\xD0\xCF\x11\xE0....").unwrap();
     assert_eq!(b.code("office_pdf", json!({ "path": b.p("locked.xlsx") })), "previewlocked");
 }
+
+#[test]
+fn full_path_of_things_that_are_gone() {
+    let b = Box_::new();
+    fs::create_dir_all(b.p("real/in")).unwrap();
+    let real = tdcore::fsutil::full_path(&b.p("real/in/gone/x.txt"));
+    assert!(real.ends_with("gone/x.txt") && !real.to_string_lossy().starts_with(r"\\?\"), "{real:?}");
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(b.p("real"), b.p("link")).unwrap();
+        assert_eq!(tdcore::fsutil::full_path(&b.p("link/in/gone/x.txt")), real);
+    }
+}

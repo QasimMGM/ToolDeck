@@ -4,7 +4,7 @@ import { S, set, saveNow } from './store.js';
 import { DEFAULTS, keyOf, pretty, combo, setKey, resetKeys, actionFor } from './keys.js';
 import * as files from './files.js';
 
-export const VERSION = '0.1.1';
+export const VERSION = '0.1.2';
 export const TOOLS = { tools: ['rename', 'attr', 'zip', 'conv', 'sync', 'unlock'], space: ['size', 'dup', 'clean', 'empty'], system: ['info', 'drv', 'apps', 'boot', 'disk'], protect: ['vault', 'shred', 'undel', 'hash'] };
 
 const tool = k => (k === 'files' ? `<button class="tl" data-go="files"><b>${esc(t('t_files'))}</b><span>${esc(t('d_files'))}</span></button>` : `<div class="tl off"><b>${esc(t('t_' + k))}<em>${esc(t('soon'))}</em></b><span>${esc(t('d_' + k))}</span></div>`);

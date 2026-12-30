@@ -107,6 +107,7 @@ h1{font-size:24px;font-weight:600;margin:0}h2,h3{margin:0;font-weight:600}
 @container (max-width:300px){.ptop [data-a=back],.ptop [data-a=forward]{display:none}.addr{margin-inline:2px}}
 @media (max-width:980px){.two .pvw,.two .g2{display:none}}@container (max-width:250px){.c1,.hc[data-k=size]{display:none!important}}
 .pno{display:flex;flex-direction:column;align-items:center;gap:10px;color:var(--tx3);padding:12px;text-align:center}
+.pno small{font-size:12px;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
 .pmed{width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px}.pmed video{width:100%;height:100%;object-fit:contain}.pmed audio{width:94%}.pmed .ic{color:var(--ac)}
 .ptx{margin:0;width:100%;height:100%;overflow:auto;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere;unicode-bidi:plaintext;font:13px/1.65 Plex,"Segoe UI",sans-serif;background:var(--sur);user-select:text;-webkit-user-select:text;outline:0}.pbox .ptx{border:1px solid var(--line);border-radius:9px;font-size:12px}.ptx.code{font-family:Consolas,"Cascadia Mono",monospace;white-space:pre;overflow-wrap:normal;text-align:left}
 .ppdf{width:100%;height:100%;display:flex;flex-direction:column}.pcv{flex:1;min-height:0;overflow:auto;display:flex;padding:7px}.pcv canvas{margin:auto;background:#fff;box-shadow:0 1px 5px rgba(0,0,0,.25);flex:none}.pbar{display:flex;align-items:center;justify-content:center;gap:10px;height:34px;flex:none;border-top:1px solid var(--line);font-size:13px}

@@ -39,7 +39,7 @@ export function show(box, path, it, { big = false, info = () => {} } = {}) {
       try {
         const p = await call('office_pdf', { path });
         if (!dead) clean = pdf(box, p, it, big, info, () => dead);
-      } catch (f) { if (!dead) say(errText(f)); }
+      } catch (f) { if (!dead) { say(errText(f)); if (f?.code === 'previewfail' && f.detail) $('.pno', box).append(el(`<small dir="auto">${esc(f.detail)}</small>`)); } }
     }, big ? 150 : 700);
     clean = () => clearTimeout(h);
   } else if (webImage(it.n)) {

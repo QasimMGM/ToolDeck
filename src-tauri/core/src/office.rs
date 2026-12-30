@@ -114,8 +114,13 @@ pub fn script(app: &str) -> String {
         "word" => (
             "WINWORD",
             "Word.Application",
-            "$a.DisplayAlerts=0; $a.AutomationSecurity=3; $d=$a.Documents.Open($in,$false,$true,$false,'?'); \
-             $d.ExportAsFixedFormat($out,17); $d.Close(0); $a.Quit(0)",
+            // Word takes its arguments by reference, and PowerShell may refuse plain values for that.
+            // `W` asks Word directly, without PowerShell's own check of the arguments.
+            "function W($o,$n,[object[]]$v) { [System.__ComObject].InvokeMember($n,[Reflection.BindingFlags]::InvokeMethod,$null,$o,$v) }; \
+             try { $a.DisplayAlerts=0; $a.AutomationSecurity=3 } catch { }; \
+             try { $d=W $a.Documents 'Open' @([string]$in,$false,$true,$false,'?') } catch { $d=$a.Documents.Open($in,$false,$true,$false,'?') }; \
+             try { [void](W $d 'ExportAsFixedFormat' @([string]$out,17)) } catch { [void](W $d 'SaveAs2' @([string]$out,17)) }; \
+             try { [void](W $d 'Close' @(0)) } catch { }; try { [void](W $a 'Quit' @(0)) } catch { $a.Quit() }",
         ),
         "excel" => (
             "EXCEL",
@@ -132,11 +137,11 @@ pub fn script(app: &str) -> String {
         ),
     };
     format!(
-        "$ErrorActionPreference='Stop'; $in=$env:TD_IN; $out=$env:TD_OUT; \
+        "$ErrorActionPreference='Stop'; try {{ [Console]::OutputEncoding=New-Object Text.UTF8Encoding $false }} catch {{ }}; $in=$env:TD_IN; $out=$env:TD_OUT; \
          $old=@(Get-Process {exe} -ErrorAction SilentlyContinue | ForEach-Object {{ $_.Id }}); \
          try {{ $a=New-Object -ComObject {id} }} catch {{ exit 3 }}; \
          Get-Process {exe} -ErrorAction SilentlyContinue | Where-Object {{ $old -notcontains $_.Id }} | ForEach-Object {{ 'pid ' + $_.Id }}; \
-         try {{ {body} }} catch {{ [Console]::Error.WriteLine($_.Exception.Message); \
+         try {{ {body} }} catch {{ [Console]::Error.WriteLine($_.Exception.GetBaseException().Message); \
          try {{ if ('{exe}' -ne 'POWERPNT' -or $old.Count -eq 0) {{ $a.Quit() }} }} catch {{ }}; exit 4 }}; exit 0"
     )
 }
@@ -193,6 +198,7 @@ fn convert(app: &str, src: &Path, out: &Path) -> Res<()> {
     };
     match st.code() {
         Some(0) if out.exists() => Ok(()),
+        Some(0) => Err(Fail::new("previewfail", "no PDF was made")),
         Some(3) => Err(Fail::new("nooffice", "")),
         _ => Err(Fail::new("previewfail", &errs.join().unwrap_or_default())),
     }

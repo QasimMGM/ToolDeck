@@ -934,9 +934,16 @@ pub fn restore_many(want: &[PathBuf]) -> Vec<Fail> {
     };
     let mut fails = vec![];
     for w in want {
-        let best = list.iter().filter(|i| same_path(&i.original_path(), w)).max_by_key(|i| i.time_deleted);
+        // The bin remembers the full path, which can differ from the one that was used here.
+        let full = crate::fsutil::full_path(w);
+        let best = list.iter().filter(|i| same_path(&i.original_path(), w) || same_path(&i.original_path(), &full)).max_by_key(|i| i.time_deleted);
         match best {
-            None => fails.push(Fail::at("notinbin", w)),
+            None => {
+                let mut f = Fail::at("notinbin", w);
+                let last = list.iter().max_by_key(|i| i.time_deleted).map(|i| i.original_path().to_string_lossy().into_owned());
+                f.detail = format!("looked for {}; {} in the bin, newest {}", full.display(), list.len(), last.unwrap_or_default());
+                fails.push(f)
+            }
             Some(_) if exists(w) => fails.push(Fail::at("exists", w)),
             Some(i) => {
                 if let Some(d) = w.parent() {

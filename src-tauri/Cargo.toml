@@ -1,6 +1,6 @@
 [package]
 name = "tooldeck"
-version = "0.1.1"
+version = "0.1.2"
 description = "ToolDeck"
 authors = ["QasimMGM"]
 edition = "2021"

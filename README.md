@@ -2,7 +2,7 @@
 
 A set of tools for files and the system on Windows, in one program with one interface. Arabic and English.
 
-**Version 0.1.1** contains the file manager. The other tools are shown in the program as "Soon".
+**Version 0.1.2** contains the file manager. The other tools are shown in the program as "Soon".
 
 ## File manager
 
@@ -18,7 +18,7 @@ A set of tools for files and the system on Windows, in one program with one inte
 
 Every push builds on GitHub Actions. Open the newest run and download **ToolDeck-Windows**:
 
-- `ToolDeck_0.1.1_x64-setup.exe` installs to `C:\Program Files\QasimMGM\ToolDeck`
+- `ToolDeck_0.1.2_x64-setup.exe` installs to `C:\Program Files\QasimMGM\ToolDeck`
 - `ToolDeck-portable.exe` runs without installing
 
 Requires Windows 10 or 11 with the WebView2 runtime (already part of Windows 11).

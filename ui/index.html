@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>ToolDeck</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header id="top">
+  <div id="brand" data-drag><img src="icon.svg" alt=""><span>ToolDeck</span></div>
+  <div id="tabs" role="tablist"></div>
+  <button id="newtab" class="ib"></button>
+  <div class="grow" data-drag></div>
+  <div id="winbtns"><button id="wmin"></button><button id="wmax"></button><button id="wclose"></button></div>
+</header>
+<div id="body">
+  <nav id="rail"></nav>
+  <main id="main"></main>
+</div>
+<div id="jobs"></div>
+<div id="toasts" role="status"></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

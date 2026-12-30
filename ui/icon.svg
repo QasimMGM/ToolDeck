@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="1024" height="1024">
+<g transform="translate(128 150)">
+<rect x="-78" y="-104" width="118" height="150" rx="18" fill="#0a4f4b" transform="rotate(-16)"/>
+<rect x="-60" y="-112" width="122" height="156" rx="18" fill="#14918a" transform="rotate(-3)"/>
+<g transform="rotate(10)"><rect x="-42" y="-116" width="128" height="164" rx="19" fill="#f4faf9"/>
+<rect x="-42" y="-116" width="128" height="164" rx="19" fill="none" stroke="#0b6e69" stroke-width="7"/>
+<g stroke="#0b6e69" stroke-width="13" stroke-linecap="round"><path d="M-16-76H60M-16-34H60M-16 8H60"/></g>
+<g fill="#f2a33a" stroke="#f4faf9" stroke-width="5"><circle cx="38" cy="-76" r="14"/><circle cx="4" cy="-34" r="14"/><circle cx="44" cy="8" r="14"/></g></g></g></svg>

@@ -1,0 +1,410 @@
+import { t, count, countOf, errText, rtl } from './i18n.js';
+import { $, $$, esc, el, ic, join, parent, base, crumbs, samePath, inside, bytes, nm, ltr, clamp } from './util.js';
+import { call, shell, win } from './platform.js';
+import { S, save, set } from './store.js';
+import { shown } from './keys.js';
+import { Pane } from './pane.js';
+import { Panel, Look } from './preview.js';
+import * as jobs from './jobs.js';
+import { menu, menuAt, dialog, toast, modal } from './ui.js';
+
+export const tabs = [];
+let cur = null, places = [], drives = [], cutSet = new Set(), root, side, mid, panel, bar, look, go;
+const pane = () => cur.panes[cur.active];
+const other = () => (cur.split ? cur.panes[1 - cur.active] : null);
+const visible = () => (cur ? (cur.split ? cur.panes : [cur.panes[cur.active]]) : []);
+const everyPane = () => tabs.flatMap(x => x.panes);
+export const current = () => cur;
+
+// ---- what a pane needs from this screen
+const host = {
+  activate(p) { const i = cur.panes.indexOf(p); if (i >= 0 && i !== cur.active) { cur.active = i; marks(); update(); } },
+  change(p, what) {
+    if (what === 'path') { drawTabs(); markSide(); remember(); }
+    if (p === pane()) update(what === 'path');
+  },
+  open(p, it) { openItem(p, it); },
+  isCut: p => cutSet.has(p),
+  press, menu: itemMenu,
+  sort(k) { set(S.sort === k ? { desc: !S.desc } : { sort: k, desc: k === 'size' || k === 'date' }); rebuild(); },
+  viewMenu: b => menuAt(viewList(), b),
+  restyle: () => widths(),
+  after: () => refreshOthers(),
+  error: (f, n) => toast((n ? '\u2068' + n + '\u2069: ' : '') + errText(f)),
+  async pcData(fresh) { if (fresh) await loadPlaces(); return true; },
+  drawPc,
+};
+function rebuild() { for (const p of everyPane()) { p.drawAddr(); p.drawHead(); p.build(); } }
+function widths() { const r = document.documentElement.style; r.setProperty('--c1', S.cols.s + 'px'); r.setProperty('--c2', S.cols.t + 'px'); r.setProperty('--c3', S.cols.d + 'px'); }
+
+// ---- screen
+export async function init(goSection) {
+  go = goSection;
+  root = el(`<div id="files"><div class="fmid"><aside class="side"></aside><i class="grip g1"></i><div class="panes"></div><i class="grip g2"></i></div><footer class="bar"></footer></div>`);
+  side = $('.side', root); mid = $('.panes', root); bar = $('.bar', root);
+  panel = new Panel(); $('.fmid', root).append(panel.el);
+  widths(); grips();
+  jobs.init({ finished });
+  await loadPlaces();
+  win.onDrop(outside);
+  addEventListener('focus', () => { if (root.isConnected) visible().forEach(p => (p.path ? !p.renaming && p.load(false) : p.load(true))); });
+  setInterval(() => { if (root.isConnected && document.hasFocus() && !document.hidden) visible().forEach(p => p.poll()); }, 1500);
+  setInterval(async () => { if (root.isConnected && document.hasFocus()) { const a = JSON.stringify(drives); await loadPlaces(); if (a !== JSON.stringify(drives)) visible().forEach(p => !p.path && p.paint()); } }, 5000);
+  return root;
+}
+async function loadPlaces() {
+  try { [places, drives] = await Promise.all([places.length ? places : call('places'), call('drives')]); } catch { /* keep the old ones */ }
+  drawSide();
+}
+export function relabel() { panel.drop(); for (const p of everyPane()) { p.drawTop(); p.drawHead(); p.build(); } drawSide(); drawTabs(); widths(); if (cur) { arrange(); update(true); } }
+
+const driveIcon = d => ({ removable: 'usb', network: 'net', optical: 'optical' })[d.kind] || 'drive';
+const driveName = d => (d.label || t(d.kind)) + ' ' + ltr('(' + d.path.replace(/[\\/]$/, '') + ')');
+const used = d => (d.total ? Math.round((1 - d.free / d.total) * 100) : 0);
+let sideHtml = '';
+function drawSide() {
+  const row = (path, icon, text, extra = '') => `<button class="sr" data-path="${esc(path)}" ${path ? 'data-drop="dir"' : ''}>${ic(icon, 18)}<span class="st">${text}</span>${extra}</button>`;
+  const h = row('', 'pc', esc(t('pc'))) + `<h2>${esc(t('quick'))}</h2>` + places.map(p => row(p.path, p.key, esc(t(p.key)))).join('') + `<h2>${esc(t('drives'))}</h2>` +
+    drives.map(d => row(d.path, driveIcon(d), esc(driveName(d)), d.total ? `<span class="sd"><i style="width:${used(d)}%" class="${used(d) > 90 ? 'full' : ''}"></i></span><small>${t('free', bytes(d.free))}</small>` : '')).join('');
+  if (h === sideHtml) return;
+  sideHtml = h; side.innerHTML = h;
+  for (const b of $$('.sr', side)) {
+    b.onclick = () => { pane().nav(b.dataset.path); pane().list.focus(); };
+    b.onauxclick = e => { if (e.button === 1) add(b.dataset.path); };
+    b.oncontextmenu = e => { e.preventDefault(); menu([{ t: t('open'), on: b.onclick }, { t: t('openTab'), i: 'plus', on: () => add(b.dataset.path) }, cur.split && { t: t('openOther'), i: 'split', on: () => other().nav(b.dataset.path) }, b.dataset.path && '-', b.dataset.path && { t: t('props'), i: 'settings', on: () => sh('properties', [b.dataset.path]) }], e.clientX, e.clientY); };
+  }
+  markSide();
+}
+function markSide() { if (cur) for (const b of $$('.sr', side)) b.classList.toggle('on', pane().path ? !!b.dataset.path && samePath(b.dataset.path, pane().path) : !b.dataset.path); }
+
+function drawPc(p) {
+  p.live.forEach(e => e.remove()); p.live.clear(); p.inn.style.height = '0';
+  $('.pcbox', p.list)?.remove();
+  const b = el(`<div class="pcbox"><h2>${esc(t('drives'))}</h2><div class="pcg">${drives.map(d => `<button class="pcd" data-path="${esc(d.path)}" data-drop="dir">${ic(driveIcon(d), 34)}<span><b>${esc(driveName(d))}</b>${d.total ? `<span class="sd"><i style="width:${used(d)}%" class="${used(d) > 90 ? 'full' : ''}"></i></span><small>${t('freeOf', bytes(d.free), bytes(d.total))}</small>` : `<small>${esc(t(d.ready ? d.kind : 'notReadyD'))}</small>`}</span></button>`).join('')}</div>
+    <h2>${esc(t('quick'))}</h2><div class="pcg">${places.map(x => `<button class="pcd sm" data-path="${esc(x.path)}" data-drop="dir">${ic(x.key, 26)}<b>${esc(t(x.key))}</b></button>`).join('')}</div></div>`);
+  for (const x of $$('.pcd', b)) { x.onclick = () => p.nav(x.dataset.path); x.onauxclick = e => { if (e.button === 1) add(x.dataset.path); }; }
+  p.list.append(b);
+}
+
+function grips() {
+  const [g1, g2] = $$('.grip', root);
+  const size = () => { side.style.width = S.side + 'px'; panel.el.style.width = S.pw + 'px'; }; size();
+  const grab = (g, key, dir, a, b) => {
+    g.onpointerdown = e => { e.preventDefault(); g.setPointerCapture(e.pointerId); const x = e.clientX, w = S[key]; g.onpointermove = m => { S[key] = clamp(w + (m.clientX - x) * dir * (rtl() ? -1 : 1), a, b); size(); }; g.onpointerup = () => { g.onpointermove = null; save(); }; };
+    g.ondblclick = () => { set({ [key]: key === 'side' ? 200 : 260 }); size(); };
+  };
+  grab(g1, 'side', 1, 140, 420); grab(g2, 'pw', -1, 180, 700);
+}
+
+// ---- tabs
+export function add(path = '', opt = {}) {
+  const x = { panes: [new Pane(path, host)], active: 0, split: false, ratio: opt.ratio || 0.5 };
+  if (opt.second !== undefined) { x.panes.push(new Pane(opt.second, host)); x.split = true; x.active = opt.active || 0; }
+  const i = cur && !opt.last ? tabs.indexOf(cur) + 1 : tabs.length;
+  tabs.splice(i, 0, x);
+  if (opt.back) { for (const p of x.panes) p.lazy = true; drawTabs(); } else { x.panes.forEach(p => p.load(true)); select(x); }
+  return x;
+}
+export function select(x) {
+  cur = x; go?.('files');
+  for (const p of x.panes) if (p.lazy) { p.lazy = false; p.load(true); }
+  arrange(); drawTabs(); markSide(); panel.drop(); update(true); remember();
+  if (!modal()) pane().list.focus();
+}
+export function closeTab(x = cur) {
+  const i = tabs.indexOf(x);
+  if (tabs.length === 1) { pane().nav(''); return; }
+  tabs.splice(i, 1);
+  if (x === cur) select(tabs[Math.min(i, tabs.length - 1)]); else { drawTabs(); remember(); }
+}
+export const step = d => select(tabs[(tabs.indexOf(cur) + d + tabs.length) % tabs.length]);
+const tabName = p => (p.path ? base(p.path) : t('pc'));
+export function drawTabs() {
+  const box = $('#tabs'), on = root?.isConnected;
+  box.innerHTML = '';
+  for (const x of tabs) {
+    const p = x.panes[x.active], n = tabName(p);
+    const e = el(`<div class="tab ${x === cur && on ? 'on' : ''}" role="tab" aria-selected="${x === cur && on}" data-drop="tab" data-t="${tabs.indexOf(x)}">${ic(x.split ? 'split' : p.path ? 'files' : 'pc', 16)}${nm(n, 'tn')}<button class="tx" aria-label="${esc(t('closeTab'))}">${ic('x', 13)}</button></div>`);
+    e.dataset.tip = x.split ? x.panes.map(tabName).join(' | ') : p.path || n;
+    e.onpointerdown = v => { if (v.button === 0 && !v.target.closest('.tx')) select(x); };
+    e.onmousedown = v => { if (v.button === 1) v.preventDefault(); };
+    e.onauxclick = v => { if (v.button === 1) closeTab(x); };
+    $('.tx', e).onclick = () => closeTab(x);
+    e.oncontextmenu = v => { v.preventDefault(); menu([{ t: t('closeTab'), i: 'x', k: shown('closeTab'), on: () => closeTab(x) }, { t: t('closeOthers'), off: tabs.length < 2, on: () => { tabs.splice(0, tabs.length, x); select(x); } }, { t: t('dupTab'), i: 'copy', on: () => add(p.path) }], v.clientX, v.clientY); };
+    box.append(e);
+  }
+  if (cur && on) win.title(tabName(pane()) + ' - ToolDeck');
+}
+function remember() { S.tabs = tabs.map(x => ({ p: x.panes.map(p => p.path), a: x.active, s: x.split, r: x.ratio, on: x === cur })); save(); }
+
+function arrange() {
+  mid.innerHTML = '';
+  const v = visible();
+  v.forEach((p, i) => {
+    if (i) {
+      const g = el('<i class="grip gm"></i>');
+      g.onpointerdown = e => { e.preventDefault(); g.setPointerCapture(e.pointerId); const r = mid.getBoundingClientRect(); g.onpointermove = m => { const k = (m.clientX - r.left) / r.width; cur.ratio = clamp(rtl() ? 1 - k : k, 0.2, 0.8); ratio(); }; g.onpointerup = () => { g.onpointermove = null; remember(); }; };
+      g.ondblclick = () => { cur.ratio = 0.5; ratio(); remember(); };
+      mid.append(g);
+    }
+    mid.append(p.el);
+  });
+  // Taken out of the page and back, a list forgets where it was scrolled.
+  v.forEach(p => { p.list.scrollTop = p.scrolls[p.path] || 0; p.layout(); p.paint(); });
+  ratio(); marks();
+}
+const ratio = () => cur.panes.forEach((p, i) => (p.el.style.flexGrow = cur.split ? (i ? 1 - cur.ratio : cur.ratio) : 1));
+const marks = () => { cur.panes.forEach((p, i) => p.el.classList.toggle('act', cur.split && i === cur.active)); markSide(); drawTabs(); };
+
+export function toggleSplit() {
+  if (cur.split) { cur.panes = [pane()]; cur.active = 0; cur.split = false; } else {
+    const p = new Pane(pane().path, host); cur.panes = [pane(), p]; cur.active = 0; cur.split = true; p.load(true);
+  }
+  arrange(); drawTabs(); update(true); remember(); pane().list.focus();
+}
+export function togglePanel() { set({ preview: !S.preview }); update(true); }
+
+// ---- lower bar and preview
+let pt;
+function update(force) {
+  if (!cur) return;
+  drawBar();
+  root.classList.toggle('nopv', !S.preview);
+  if (!S.preview) { panel.drop(); return; }
+  clearTimeout(pt); const p = pane(); pt = setTimeout(() => { if (p === pane()) panel.update(p, force === true); }, 110);
+}
+function drawBar() {
+  const p = pane(), n = p.sel.size, b = (a, i, off, main) => `<button class="btn" data-a="${a}" ${off ? 'disabled' : ''} data-tip="${esc(t(a))} ${shown(a)}">${ic(i, 17)}<span>${esc(t(main || a))}</span></button>`;
+  bar.innerHTML = `<div class="bs">${p.status()}</div><span class="grow"></span><div class="ba">${b('mkdir', 'plus', !p.path)}${b('cut', 'cutI', !n)}${b('copy', 'copyI', !n)}${b('paste', 'pasteI', !p.path)}${b('rename', 'edit', n !== 1)}${b('del', 'trash', !n)}</div>
+    <div class="bt"><button class="ib ${cur.split ? 'on' : ''}" data-a="split" aria-pressed="${cur.split}" data-tip="${esc(t('split'))} ${shown('split')}" aria-label="${esc(t('split'))}">${ic('split', 19)}</button><button class="ib ${S.preview ? 'on' : ''}" data-a="pane" data-flip aria-pressed="${S.preview}" data-tip="${esc(t('pane'))} ${shown('pane')}" aria-label="${esc(t('pane'))}">${ic('pane', 19)}</button></div>`;
+  for (const x of $$('button', bar)) x.onclick = () => run(x.dataset.a);
+}
+
+// ---- doing things
+async function openItem(p, it) {
+  const path = join(p.path, it.n);
+  if (it.f & 1) return p.nav(path);
+  try { await call('open', { path }); } catch (f) { host.error(f, it.n); }
+}
+async function sh(what, paths, ext) { try { return await shell(what, paths, ext); } catch (f) { host.error(f, base(paths[0])); } }
+function setCut(v) { cutSet = new Set(v); everyPane().forEach(p => p.path && p.live.forEach((e, i) => typeof i === 'number' && p.mark(e, i))); }
+async function clip(cut) {
+  const v = pane().paths(); if (!v.length) return;
+  try { await call('clip_set', { paths: v, cut }); setCut(cut ? v : []); } catch (f) { host.error(f); }
+}
+async function paste(dir = pane().path) {
+  if (!dir) return;
+  try {
+    const c = await call('clip_get'); if (!c.paths.length) return;
+    if (c.cut) { setCut([]); call('clip_clear').catch(() => {}); }
+    jobs.start(c.cut ? 'move' : 'copy', c.paths, dir);
+  } catch (f) { host.error(f); }
+}
+const label = v => (v.length === 1 ? '\u2068' + base(v[0]) + '\u2069' : countOf(v.length));
+async function remove(forever) {
+  const v = pane().paths(); if (!v.length) return;
+  if (forever || S.askTrash) {
+    const a = await dialog({ title: t(forever ? 'q_del' : 'q_trash', label(v)), body: forever ? `<p>${esc(t('q_delT'))}</p>` : '', buttons: [['cancel', t('cancel'), 'start'], ['ok', t(forever ? 'delForever' : 'del'), forever ? 'main danger' : 'main']] });
+    if (a.v !== 'ok') return;
+  }
+  const p = pane(), i = p.focus;
+  p.nextFocus = i;
+  jobs.start(forever ? 'delete' : 'trash', v);
+}
+async function newFolder() {
+  const p = pane(); if (!p.path) return;
+  try {
+    const x = await call('mkdir', { dir: p.path, name: t('mkdir') });
+    if (p.q) p.setFilter('');
+    await p.load(false); p.selectNames([base(x)]); refreshOthers(); p.rename(base(x));
+  } catch (f) { host.error(f); }
+}
+function toOther(op) { const o = other(); if (o?.path) jobs.start(op, pane().paths(), o.path); }
+function refreshOthers() { visible().forEach(p => p !== pane() && p.path && p.load(false)); }
+
+async function finished(j) {
+  await Promise.all(visible().map(p => (p.path && !p.renaming ? p.load(false) : null)));
+  if (j.made.length && (j.op === 'copy' || j.op === 'move' || j.op === 'undo')) {
+    const d = parent(j.made[0]), p = visible().find(x => x.path && samePath(x.path, d));
+    if (p && !(other() && j.op !== 'undo' && p !== pane())) p.selectNames(j.made.filter(m => samePath(parent(m), d)).map(base));
+  }
+  const p = pane();
+  if ((j.op === 'trash' || j.op === 'delete') && p.nextFocus !== undefined) { const i = p.nextFocus; p.nextFocus = undefined; if (!p.sel.size && p.vis.length) { p.focus = p.anchor = clamp(i, 0, p.vis.length - 1); p.paint(); } }
+  loadPlaces();
+}
+
+export function run(a) {
+  const p = pane();
+  const f = {
+    back: () => p.go(-1), forward: () => p.go(1), up: () => p.goUp(), refresh: () => p.load(false), address: () => p.editPath(), filter: () => { p.fin.focus(); p.fin.select(); },
+    newTab: () => add(), closeTab: () => closeTab(), nextTab: () => step(1), prevTab: () => step(-1), split: toggleSplit, pane: togglePanel,
+    switchPane: () => { if (cur.split) { cur.active = 1 - cur.active; marks(); update(true); pane().list.focus(); } },
+    look: () => { if (p.path && p.focus >= 0 && p.vis[p.focus]) { if (!p.sel.has(p.vis[p.focus].n) || p.sel.size > 1) p.pick(p.focus); look = new Look(p, it => openItem(p, it)); } },
+    copy: () => clip(false), cut: () => clip(true), paste: () => paste(), toOther: () => toOther('copy'), moveOther: () => toOther('move'), undo: () => jobs.undo(),
+    rename: () => { if (p.path && p.focus >= 0 && p.sel.size) p.rename(); }, mkdir: newFolder, del: () => remove(false), delForever: () => remove(true),
+    selectAll: () => p.path && p.all(), invert: () => p.path && p.invert(), copyPath: () => copyPath(), props: () => sh('properties', [p.paths()[0] || p.path]),
+    v_details: () => view('details'), v_icons: () => view('icons'), v_thumbs: () => view('thumbs'), hidden: () => { set({ hidden: !S.hidden }); rebuild(); update(); },
+  }[a];
+  if (!f) return false;
+  f(); return true;
+}
+function view(v) { set({ view: v }); rebuild(); const p = pane(); if (p.focus >= 0) p.show(p.focus); }
+async function copyPath() {
+  const v = pane().paths(), s = (v.length ? v : [pane().path]).join('\r\n');
+  try { await call('clip_text', { text: s }); toast(t('copied')); } catch (f) { host.error(f); }
+}
+const viewList = () => [
+  ...['details', 'icons', 'thumbs'].map(v => ({ t: t('v_' + v), sel: S.view === v, k: shown('v_' + v), on: () => view(v) })), '-',
+  { t: t('sortBy'), sub: [...['name', 'size', 'type', 'date'].map(k => ({ t: t(k), sel: S.sort === k, on: () => { set({ sort: k }); rebuild(); } })), '-', { t: t('asc'), sel: !S.desc, on: () => { set({ desc: false }); rebuild(); } }, { t: t('desc'), sel: S.desc, on: () => { set({ desc: true }); rebuild(); } }] },
+  { t: t('groupBy'), sub: ['none', 'name', 'size', 'type', 'date'].map(k => ({ t: t(k), sel: S.group === k, on: () => { set({ group: k }); rebuild(); } })) }, '-',
+  { t: t('hidden'), sel: S.hidden, k: shown('hidden'), on: () => run('hidden') },
+];
+
+function itemMenu(p, e, i) {
+  if (!p.path) return;
+  const x = e.clientX, y = e.clientY;
+  const win = paths => ({ t: t('winMenu'), i: 'system', on: async () => { await sh('menu', paths, e.shiftKey); visible().forEach(q => q.path && !q.renaming && q.load(false)); } });
+  if (i < 0) {
+    p.clearSel();
+    return menu([{ t: t('viewBtn'), i: S.view, sub: viewList() }, { t: t('refresh'), i: 'refresh', k: shown('refresh'), on: () => run('refresh') }, '-', { t: t('paste'), i: 'pasteI', k: shown('paste'), on: () => paste(p.path) }, { t: t('mkdir'), i: 'plus', k: shown('mkdir'), on: newFolder }, { t: t('undo'), i: 'undo', k: shown('undo'), on: () => jobs.undo() }, '-', { t: t('copyPath'), i: 'link', k: shown('copyPath'), on: copyPath }, { t: t('reveal'), i: 'files', on: () => call('reveal', { path: p.path }).catch(f => host.error(f)) }, { t: t('props'), i: 'settings', on: () => sh('properties', [p.path]) }, win([p.path])], x, y);
+  }
+  if (!p.sel.has(p.vis[i].n)) p.pick(i); else { p.focus = i; p.paint(); }
+  const v = p.paths(), one = v.length === 1, it = p.vis[i], dir = one && it.f & 1, o = other();
+  menu([
+    one && { t: t('open'), i: dir ? 'files' : 'file', k: 'Enter', on: () => openItem(p, it) },
+    dir && { t: t('openTab'), i: 'plus', on: () => add(v[0]) }, dir && o && { t: t('openOther'), i: 'split', on: () => o.nav(v[0]) },
+    one && !dir && { t: t('openWith'), on: () => sh('open_with', v) }, one && { t: t('look'), i: 'search', k: shown('look'), on: () => run('look') }, '-',
+    { t: t('cut'), i: 'cutI', k: shown('cut'), on: () => clip(true) }, { t: t('copy'), i: 'copyI', k: shown('copy'), on: () => clip(false) }, dir && { t: t('paste'), i: 'pasteI', on: () => paste(v[0]) },
+    o?.path && '-', o?.path && { t: t('toOther'), i: 'split', k: shown('toOther'), on: () => toOther('copy') }, o?.path && { t: t('moveOther'), k: shown('moveOther'), on: () => toOther('move') }, '-',
+    one && { t: t('rename'), i: 'edit', k: shown('rename'), on: () => p.rename() }, { t: t('del'), i: 'trash', k: shown('del'), on: () => remove(false) }, { t: t('delForever'), k: shown('delForever'), on: () => remove(true) }, '-',
+    { t: t('copyPath'), i: 'link', k: shown('copyPath'), on: copyPath }, one && { t: t('props'), i: 'settings', k: shown('props'), on: () => sh('properties', v) }, win(v),
+  ], x, y);
+}
+
+// ---- mouse: select, frame, drag
+function press(p, e) {
+  if (e.target.closest('input,button') || !p.path) return;
+  const i = p.at(e.target), add_ = e.ctrlKey;
+  p.list.focus({ preventScroll: true });
+  if (e.button === 1) { if (i >= 0 && p.vis[i].f & 1) { e.preventDefault(); add(join(p.path, p.vis[i].n), {}); } return; }
+  if (e.button !== 0) return;
+  const r = p.list.getBoundingClientRect(), bar_ = p.list.offsetWidth - p.list.clientWidth;
+  if (i < 0 && bar_ && (rtl() ? e.clientX < r.left + bar_ : e.clientX > r.right - bar_)) return;
+  const solid = i >= 0 && (S.view !== 'details' || e.target.closest('.nm,.fi') || p.sel.has(p.vis[i].n));
+  let late = false;
+  if (i >= 0) {
+    if (e.shiftKey) p.pick(i, { range: true, add: add_ });
+    else if (add_) p.pick(i, { add: true });
+    else if (p.sel.has(p.vis[i].n)) { late = p.sel.size > 1; p.focus = p.anchor = i; p.paint(); } else p.pick(i);
+  } else if (!add_ && !e.shiftKey) p.clearSel();
+  const x0 = e.clientX, y0 = e.clientY;
+  let mode = null;
+  const move = m => {
+    if (!mode) { if (Math.hypot(m.clientX - x0, m.clientY - y0) < 5) return; try { p.list.setPointerCapture(e.pointerId); } catch { /* gone */ } mode = solid && p.sel.size ? dragging(p, p.paths()) : frame(p, x0, y0, add_); }
+    mode.move(m);
+  };
+  const stop = m => { off(); if (mode) mode.end(m); else if (late && m.type === 'pointerup') p.pick(i); };
+  const key = k => { if (k.key === 'Escape' && mode) { k.preventDefault(); k.stopPropagation(); off(); mode.cancel(); } else mode?.key?.(k); };
+  const lost = () => { off(); mode?.cancel(); };
+  const off = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', stop); removeEventListener('pointercancel', lost); removeEventListener('keydown', key, true); removeEventListener('keyup', key, true); try { p.list.releasePointerCapture(e.pointerId); } catch { /* gone */ } };
+  addEventListener('pointermove', move); addEventListener('pointerup', stop); addEventListener('pointercancel', lost); addEventListener('keydown', key, true); addEventListener('keyup', key, true);
+  if (solid) p.letGo = off;
+}
+
+function frame(p, x0, y0, keep) {
+  const r = p.list.getBoundingClientRect(), sy = p.list.scrollTop, old = keep ? new Set(p.sel) : new Set();
+  const box = el('<div class="frame"></div>'); p.inn.append(box);
+  let last, h;
+  const lay = () => {
+    const y1 = y0 - r.top + sy, y2 = clamp(last.clientY, r.top - 40, r.bottom + 40) - r.top + p.list.scrollTop, a = Math.min(y1, y2), b = Math.max(y1, y2);
+    const L = Math.min(x0, last.clientX), R = Math.max(x0, last.clientX), ox = p.inn.getBoundingClientRect().left;
+    Object.assign(box.style, { top: a + 'px', height: b - a + 'px', left: L - ox + 'px', width: R - L + 'px' });
+    const s = new Set(old), grid = S.view !== 'details', ir = p.inn.getBoundingClientRect();
+    const f1 = rtl() ? ir.right - R : L - ir.left, f2 = rtl() ? ir.right - L : R - ir.left;
+    for (let k = p.rowAt(a); k < p.rows.length && p.off[k] < b; k++) {
+      const row = p.rows[k]; if (row.a === undefined) continue;
+      for (let i = row.a; i < row.b; i++) {
+        if (grid) { const cw = S.view === 'icons' ? 118 : 192, x = (i - row.a) * cw + 8; if (x + cw - 14 < f1 || x > f2) continue; }
+        const n = p.vis[i].n; if (old.has(n)) s.delete(n); else s.add(n);
+      }
+    }
+    p.sel = s; p.paint();
+  };
+  const auto = () => { const d = last.clientY < r.top + 16 ? -14 : last.clientY > r.bottom - 16 ? 14 : 0; if (d) { p.list.scrollTop += d; lay(); } h = requestAnimationFrame(auto); };
+  const done = () => { cancelAnimationFrame(h); box.remove(); p.changed(); };
+  return { move(m) { last = m; lay(); if (!h) auto(); }, end: done, cancel() { p.sel = old; done(); } };
+}
+
+const drive = p => (crumbs(p)[0]?.path || '').toLowerCase();
+/** What dropping `src` at this point would do, or null. */
+function target(x, y, src, k) {
+  const e = document.elementFromPoint(x, y)?.closest('[data-drop]'); if (!e) return null;
+  let dir, mark = e, tab;
+  if (e.dataset.drop === 'dir') dir = e.dataset.path;
+  else if (e.dataset.drop === 'tab') { tab = tabs[+e.dataset.t]; dir = tab?.panes[tab.active].path; } else { const p = visible().find(q => q.list === e); dir = p?.path; mark = p?.el; }
+  if (!dir) return tab ? { tab } : null;
+  const op = k.ctrl ? 'copy' : k.shift ? 'move' : drive(dir) === drive(src[0]) ? 'move' : 'copy';
+  if (src.some(s => inside(dir, s)) || (op === 'move' && src.every(s => samePath(parent(s), dir)))) return { tab };
+  return { dir, op, mark, tab };
+}
+let lit;
+function light(e) { if (lit !== e) { lit?.classList.remove('drop'); lit = e; lit?.classList.add('drop'); } }
+let hovT, hovA;
+function hover(tab) { if (tab === hovA) return; clearTimeout(hovT); hovA = tab; if (tab && tab !== cur) hovT = setTimeout(() => select(tab), 600); }
+function scrollNear(x, y) { const l = document.elementFromPoint(x, y)?.closest('.plist'); if (!l) return; const r = l.getBoundingClientRect(); if (y < r.top + 30) l.scrollTop -= 12; else if (y > r.bottom - 30) l.scrollTop += 12; }
+
+function dragging(p, src) {
+  const g = el(`<div class="ghost"><b>${src.length === 1 ? nm(base(src[0]), '') : esc(count(src.length))}</b><span class="gt"></span></div>`); document.body.append(g);
+  document.body.classList.add('drg');
+  let last, now, out = false, h;
+  const lay = () => {
+    now = target(last.x, last.y, src, last);
+    light(now?.dir ? now.mark : null); hover(now?.tab);
+    g.style.transform = `translate(${rtl() ? last.x - g.offsetWidth - 10 : last.x + 14}px,${last.y + 14}px)`;
+    $('.gt', g).textContent = now?.dir ? t(now.op + 'Here', '\u2068' + base(now.dir) + '\u2069') : '';
+  };
+  const auto = () => { if (last) scrollNear(last.x, last.y); h = requestAnimationFrame(auto); }; auto();
+  const done = () => { cancelAnimationFrame(h); g.remove(); light(null); hover(null); document.body.classList.remove('drg'); };
+  return {
+    move(m) {
+      if (out) return;
+      last = { x: m.clientX, y: m.clientY, ctrl: m.ctrlKey, shift: m.shiftKey };
+      if (m.clientX < 0 || m.clientY < 0 || m.clientX >= innerWidth || m.clientY >= innerHeight) {
+        // Over the edge: Windows takes the files from here to any other program.
+        out = true; p.letGo?.(); done();
+        sh('drag', src).then(() => visible().forEach(q => q.path && q.load(false)));
+        return;
+      }
+      lay();
+    },
+    key(k) { if (last && !out && /Control|Shift/.test(k.key)) { last.ctrl = k.ctrlKey; last.shift = k.shiftKey; lay(); } },
+    end() { if (out) return; done(); if (now?.dir) jobs.start(now.op, src, now.dir); },
+    cancel() { if (!out) done(); },
+  };
+}
+
+/** Files coming from other programs. */
+let inc = [];
+async function outside(type, at, paths) {
+  if (!root.isConnected || modal()) return;
+  if (paths) inc = paths;
+  if (type === 'leave') { light(null); hover(null); return; }
+  if (!inc.length || !at) return;
+  if (type !== 'drop') { const n = target(at.x, at.y, inc, {}); light(n?.dir ? n.mark : null); hover(n?.tab); scrollNear(at.x, at.y); return; }
+  const src = inc; inc = []; light(null); hover(null);
+  let k = {}; try { k = await call('mods'); } catch { /* none */ }
+  const n = target(at.x, at.y, src, k);
+  if (n?.dir) jobs.start(n.op, src, n.dir);
+}
+
+/** Keys that are not shortcuts: arrows, Enter, typing. */
+export function key(e) {
+  const p = pane();
+  if (e.key === 'Enter' && !e.ctrlKey && !e.altKey) { const v = p.selected(); if (v.length === 1) openItem(p, v[0]); else if (v.length > 1 && v.length <= 15) v.filter(i => !(i.f & 1)).forEach(i => openItem(p, i)); return !!v.length; }
+  if (e.key === 'Escape') { if (p.q) p.setFilter(''); else if (cutSet.size) { setCut([]); call('clip_clear').catch(() => {}); } else p.clearSel(); return true; }
+  if (p.move(e.key, e)) return true;
+  if (p.path && e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.altKey) { p.typed(e.key); return true; }
+  return false;
+}
+export const lookOpen = () => !!$('#look');
+

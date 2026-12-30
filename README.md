@@ -1,0 +1,34 @@
+# ToolDeck
+
+A set of tools for files and the system on Windows, in one program with one interface. Arabic and English.
+
+**Version 0.1.0** contains the file manager. The other tools are shown in the program as "Soon".
+
+## File manager
+
+- Tabs, and two panes side by side inside a tab
+- Details, icons and thumbnails; sorting, grouping, hidden files, and a filter for the current folder
+- Own copy engine: queue, progress, pause, cancel, name conflicts, errors, undo
+- Copy, cut, paste and drag work with File Explorer in both directions
+- Preview panel and quick look (Space) for pictures, PDF, video, sound and text
+- Every shortcut can be changed, and works with any keyboard language
+- Light and dark
+
+## Build
+
+Every push builds on GitHub Actions. Open the newest run and download **ToolDeck-Windows**:
+
+- `ToolDeck_0.1.0_x64-setup.exe` installs to `C:\Program Files\QasimMGM\ToolDeck`
+- `ToolDeck-portable.exe` runs without installing
+
+Requires Windows 10 or 11 with the WebView2 runtime (already part of Windows 11).
+
+## Layout
+
+- `ui` the interface
+- `src-tauri/src` the window and the parts that talk to Windows
+- `src-tauri/core` the file engine, with its tests
+
+## Open source parts
+
+Tauri, windows-rs, trash-rs, encoding_rs, png (MIT / Apache 2.0), PDF.js (Apache 2.0), IBM Plex Sans Arabic (OFL 1.1).

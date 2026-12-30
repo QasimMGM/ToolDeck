@@ -1,0 +1,120 @@
+const S = {
+  // sections
+  home: ['الرئيسية', 'Home'], files: ['الملفات', 'Files'], tools: ['أدوات الملفات', 'File tools'], space: ['المساحة', 'Space'],
+  system: ['النظام', 'System'], protect: ['الحماية', 'Protection'], settings: ['الإعدادات', 'Settings'],
+  allTools: ['كل الأدوات', 'All tools'], findTool: ['ابحث عن أداة', 'Find a tool'], soon: ['قريباً', 'Soon'],
+  noTool: ['لا توجد أداة بهذا الاسم', 'No tool with this name'], openIt: ['فتح', 'Open'],
+  // tools
+  t_files: ['مدير الملفات', 'File manager'], d_files: ['تصفح ونسخ ومعاينة', 'Browse, copy and preview'],
+  t_rename: ['تغيير الأسماء', 'Bulk rename'], d_rename: ['لملفات كثيرة دفعة واحدة مع معاينة', 'Many files at once, with a preview'],
+  t_attr: ['الخصائص', 'Attributes'], d_attr: ['مخفي، للقراءة فقط، التواريخ', 'Hidden, read-only, dates'],
+  t_zip: ['ضغط وفك ضغط', 'Compress and extract'], d_zip: ['ZIP و7Z، وفك RAR', 'ZIP and 7Z, and extract RAR'],
+  t_conv: ['تحويل الملفات', 'Convert files'], d_conv: ['صور وفيديو وصوت', 'Pictures, video and sound'],
+  t_sync: ['مزامنة', 'Sync'], d_sync: ['مطابقة مجلدين أو نسخ احتياطي', 'Match two folders, or back up'],
+  t_unlock: ['فتح الملفات المقفلة', 'Unlock files'], d_unlock: ['معرفة البرنامج الذي يقفل الملف', 'See which program holds a file'],
+  t_size: ['حجم الفولدرات', 'Folder sizes'], d_size: ['أين ذهبت مساحة القرص', 'Where the disk space went'],
+  t_dup: ['الملفات المكررة', 'Duplicates'], d_dup: ['المتطابقة والصور المتشابهة', 'Identical files and similar pictures'],
+  t_clean: ['تنظيف النظام', 'Cleaner'], d_clean: ['الملفات المؤقتة والمخلفات', 'Temporary files and leftovers'],
+  t_empty: ['الفولدرات الفارغة', 'Empty folders'], d_empty: ['إيجادها وحذفها', 'Find and remove them'],
+  t_info: ['معلومات النظام', 'System info'], d_info: ['المعالج والذاكرة والأقراص', 'Processor, memory and disks'],
+  t_drv: ['التعاريف', 'Drivers'], d_drv: ['بحث وخزن واستعادة', 'Find, back up and restore'],
+  t_apps: ['البرامج', 'Programs'], d_apps: ['إزالة كاملة ومراقبة التنصيب', 'Full removal and install tracking'],
+  t_boot: ['بدء التشغيل', 'Startup'], d_boot: ['ما يعمل مع فتح ويندوز', 'What runs when Windows starts'],
+  t_disk: ['صحة القرص', 'Disk health'], d_disk: ['الحالة والعمر المتبقي', 'Condition and remaining life'],
+  t_vault: ['الخزنة المشفرة', 'Encrypted vault'], d_vault: ['ملفاتك خلف كلمة سر', 'Your files behind a password'],
+  t_shred: ['حذف نهائي', 'Shredder'], d_shred: ['للملفات الحساسة', 'For sensitive files'],
+  t_undel: ['استعادة المحذوف', 'Undelete'], d_undel: ['ما يمكن إرجاعه من القرص', 'What can be brought back'],
+  t_hash: ['سلامة الملف', 'File check'], d_hash: ['مقارنة البصمة Hash', 'Compare hashes'],
+  // window, tabs
+  min: ['تصغير', 'Minimize'], max: ['تكبير', 'Maximize'], close: ['إغلاق', 'Close'],
+  newTab: ['تبويب جديد', 'New tab'], closeTab: ['إغلاق التبويب', 'Close tab'], closeOthers: ['إغلاق التبويبات الأخرى', 'Close other tabs'],
+  dupTab: ['تكرار التبويب', 'Duplicate tab'],
+  // places
+  pc: ['هذا الكمبيوتر', 'This PC'], quick: ['وصول سريع', 'Quick access'], drives: ['الأقراص', 'Drives'],
+  desktop: ['سطح المكتب', 'Desktop'], documents: ['المستندات', 'Documents'], downloads: ['التنزيلات', 'Downloads'],
+  pictures: ['الصور', 'Pictures'], videos: ['الفيديو', 'Videos'], music: ['الموسيقى', 'Music'],
+  fixed: ['قرص محلي', 'Local disk'], removable: ['قرص خارجي', 'Removable disk'], network: ['قرص شبكة', 'Network drive'],
+  optical: ['قرص ضوئي', 'Optical drive'], ram: ['قرص ذاكرة', 'RAM disk'], freeOf: ['{0} متاح من {1}', '{0} free of {1}'],
+  free: ['{0} متاح', '{0} free'], notReadyD: ['غير جاهز', 'Not ready'],
+  // toolbar
+  back: ['رجوع', 'Back'], forward: ['تقدم', 'Forward'], up: ['المجلد الأعلى', 'Up one folder'], refresh: ['تحديث', 'Refresh'],
+  address: ['كتابة المسار', 'Type a path'], filter: ['تصفية هذا المجلد', 'Filter this folder'], clear: ['مسح', 'Clear'],
+  viewBtn: ['عرض', 'View'], v_details: ['تفاصيل', 'Details'], v_icons: ['أيقونات', 'Icons'], v_thumbs: ['صور مصغرة', 'Thumbnails'],
+  sortBy: ['ترتيب حسب', 'Sort by'], groupBy: ['تجميع حسب', 'Group by'], asc: ['تصاعدي', 'Ascending'], desc: ['تنازلي', 'Descending'],
+  none: ['بدون', 'None'], name: ['الاسم', 'Name'], size: ['الحجم', 'Size'], type: ['النوع', 'Type'], date: ['التعديل', 'Modified'],
+  hidden: ['إظهار الملفات المخفية', 'Show hidden files'], split: ['نافذتان متجاورتان', 'Two panes'], pane: ['لوحة المعاينة', 'Preview panel'],
+  // counts
+  items: ['{0} عنصر', '{0} items'], oneItem: ['عنصر واحد', '1 item'], twoItems: ['عنصران', '2 items'], fewItems: ['{0} عناصر', '{0} items'],
+  selN: ['المحدد: {0}', '{0} selected'], filtered: ['{0} من {1}', '{0} of {1}'],
+  empty: ['المجلد فارغ', 'This folder is empty'], noMatch: ['لا نتائج لهذه التصفية', 'Nothing matches this filter'], loading: ['جارٍ الفتح…', 'Opening…'],
+  // actions
+  open: ['فتح', 'Open'], openTab: ['فتح في تبويب جديد', 'Open in new tab'], openOther: ['فتح في النافذة الأخرى', 'Open in the other pane'],
+  openWith: ['فتح باستخدام…', 'Open with…'], look: ['معاينة سريعة', 'Quick look'], cut: ['قص', 'Cut'], copy: ['نسخ', 'Copy'], paste: ['لصق', 'Paste'],
+  toOther: ['نسخ إلى النافذة الأخرى', 'Copy to the other pane'], moveOther: ['نقل إلى النافذة الأخرى', 'Move to the other pane'],
+  copyPath: ['نسخ المسار', 'Copy path'], rename: ['إعادة تسمية', 'Rename'], del: ['حذف', 'Delete'], delForever: ['حذف نهائي', 'Delete permanently'],
+  props: ['خصائص', 'Properties'], winMenu: ['قائمة ويندوز…', 'Windows menu…'], reveal: ['إظهار في مستكشف ويندوز', 'Show in File Explorer'],
+  mkdir: ['مجلد جديد', 'New folder'], selectAll: ['تحديد الكل', 'Select all'], invert: ['عكس التحديد', 'Invert selection'], undo: ['تراجع', 'Undo'],
+  switchPane: ['الانتقال إلى النافذة الأخرى', 'Go to the other pane'], nextTab: ['التبويب التالي', 'Next tab'], prevTab: ['التبويب السابق', 'Previous tab'],
+  send: ['نقل أو نسخ', 'Move or copy'], copyHere: ['نسخ إلى {0}', 'Copy to {0}'], moveHere: ['نقل إلى {0}', 'Move to {0}'],
+  // preview
+  noSel: ['حدد ملفاً لمعاينته', 'Select a file to preview it'], noPrev: ['لا توجد معاينة لهذا النوع', 'No preview for this type'],
+  created: ['الإنشاء', 'Created'], dims: ['الأبعاد', 'Dimensions'], pages: ['الصفحات', 'Pages'], length: ['المدة', 'Length'], textCut: ['يظهر أول ميغابايت فقط', 'Only the first megabyte is shown'],
+  prevPage: ['الصفحة السابقة', 'Previous page'], nextPage: ['الصفحة التالية', 'Next page'], pdfBad: ['تعذر عرض ملف PDF', 'This PDF could not be shown'], pdfLock: ['ملف PDF محمي بكلمة سر', 'This PDF needs a password'],
+  spaceHint: ['المسطرة لعرض أكبر', 'Space for a larger view'],
+  // kinds
+  folder: ['مجلد', 'Folder'], k_image: ['صورة', 'Picture'], k_video: ['فيديو', 'Video'], k_audio: ['صوت', 'Sound'], k_pdf: ['مستند PDF', 'PDF document'], k_doc: ['مستند', 'Document'],
+  k_sheet: ['جدول', 'Spreadsheet'], k_slides: ['عرض تقديمي', 'Presentation'], k_zip: ['ملف مضغوط', 'Archive'], k_text: ['نص', 'Text'], k_code: ['ملف برمجي', 'Code'],
+  k_app: ['برنامج', 'Program'], k_link: ['اختصار', 'Shortcut'], k_other: ['ملف {0}', '{0} file'], k_none: ['ملف', 'File'],
+  g_today: ['اليوم', 'Today'], g_yest: ['أمس', 'Yesterday'], g_week: ['هذا الأسبوع', 'This week'], g_month: ['هذا الشهر', 'This month'], g_year: ['هذه السنة', 'This year'], g_old: ['أقدم', 'Older'],
+  g_s0: ['فارغ', 'Empty'], g_s1: ['صغير (أقل من 1 MB)', 'Small (under 1 MB)'], g_s2: ['متوسط (1 إلى 100 MB)', 'Medium (1 to 100 MB)'], g_s3: ['كبير (100 MB إلى 1 GB)', 'Large (100 MB to 1 GB)'], g_s4: ['ضخم (أكثر من 1 GB)', 'Huge (over 1 GB)'],
+  // jobs
+  j_copy: ['نسخ {0} إلى {1}', 'Copying {0} to {1}'], j_move: ['نقل {0} إلى {1}', 'Moving {0} to {1}'], j_trash: ['حذف {0} إلى السلة', 'Sending {0} to the Recycle Bin'],
+  j_delete: ['حذف {0} نهائياً', 'Permanently deleting {0}'], j_undo: ['تراجع', 'Undoing'], queued: ['في الانتظار', 'Waiting'], paused: ['متوقف مؤقتاً', 'Paused'],
+  waiting: ['بانتظار إجابتك', 'Waiting for your answer'], filterS: ['تصفية', 'Filter'],
+  counting: ['جارٍ الحساب…', 'Counting…'], pause: ['إيقاف مؤقت', 'Pause'], resume: ['استئناف', 'Resume'], cancel: ['إلغاء', 'Cancel'],
+  left: ['بقي {0}', '{0} left'], sec: ['{0} ث', '{0} s'], minU: ['{0} د', '{0} min'], hourU: ['{0} س', '{0} h'],
+  doneFail: ['انتهت العملية وتعذر {0}', 'Finished, but {0} failed'], cancelled: ['أُلغيت العملية', 'Cancelled'],
+  trashed: ['نُقل {0} إلى سلة المحذوفات', '{0} moved to the Recycle Bin'], undone: ['تم التراجع', 'Undone'], showList: ['عرض التفاصيل', 'Show details'],
+  // questions
+  q_conf: ['يوجد ملف بالاسم نفسه', 'A file with this name is already here'], q_confD: ['يوجد مجلد أو ملف مختلف بالاسم نفسه', 'A different kind of item has this name'],
+  incoming: ['الملف القادم', 'Incoming file'], existing: ['الملف الموجود', 'Existing file'], newer: ['الأحدث', 'Newer'], larger: ['الأكبر', 'Larger'],
+  replace: ['استبدال', 'Replace'], skip: ['تخطي', 'Skip'], both: ['الاحتفاظ بالاثنين', 'Keep both'], cancelOp: ['إلغاء العملية', 'Cancel operation'],
+  applyAll: ['تطبيق على كل التعارضات التالية', 'Do this for all further conflicts'], q_err: ['تعذر إكمال هذا العنصر', 'This item could not be completed'],
+  retry: ['إعادة المحاولة', 'Try again'], skipAll: ['تخطي كل الأخطاء التالية', 'Skip all further errors'],
+  q_space: ['المساحة لا تكفي', 'Not enough space'], q_spaceT: ['تحتاج العملية {0}، والمتاح {1}.', 'This needs {0}, and {1} is free.'], goOn: ['متابعة على أي حال', 'Continue anyway'],
+  q_del: ['حذف {0} نهائياً؟', 'Permanently delete {0}?'], q_delT: ['لن يذهب إلى سلة المحذوفات، ولا يمكن التراجع عن ذلك.', 'It will not go to the Recycle Bin, and this can not be undone.'],
+  q_exit: ['توجد عمليات لم تنتهِ', 'Some operations are not finished'], q_exitT: ['إغلاق البرنامج الآن يوقف النسخ أو النقل في منتصفه.', 'Closing now stops the copy or move halfway.'], exitNow: ['إغلاق البرنامج', 'Close anyway'], stay: ['البقاء', 'Stay'],
+  // errors
+  e_denied: ['لا توجد صلاحية', 'Access denied'], e_inuse: ['الملف مفتوح في برنامج آخر', 'The file is open in another program'], e_notfound: ['غير موجود', 'Not found'], e_nospace: ['لا توجد مساحة كافية', 'Not enough space'],
+  e_exists: ['الاسم مستخدم', 'This name is already used'], e_notready: ['القرص غير جاهز', 'The drive is not ready'], e_badname: ['الاسم فيه رموز غير مسموحة', 'This name has characters that are not allowed'], e_reserved: ['ويندوز يحجز هذا الاسم', 'Windows reserves this name'],
+  e_toolong: ['الاسم أو المسار أطول من المسموح', 'The name or path is too long'], e_toobig: ['الملف أكبر من حد هذا القرص (4 GB)', 'The file is over the 4 GB limit of this drive'], e_inside: ['لا يمكن وضع المجلد داخل نفسه', 'A folder can not go inside itself'],
+  e_busy: ['انتظر انتهاء العمليات الجارية', 'Wait for the running operations to finish'], e_noundo: ['لا يوجد ما يمكن التراجع عنه', 'Nothing to undo'], e_notinbin: ['لم يعد في سلة المحذوفات', 'No longer in the Recycle Bin'],
+  e_nobin: ['لا يمكن نقله إلى سلة المحذوفات (قد يكون أكبر من سعتها أو على قرص بلا سلة)، فبقي في مكانه. لحذفه استخدم الحذف النهائي.', 'It can not go to the Recycle Bin (it may be too large, or the drive has no bin), so it was left in place. Use permanent delete instead.'],
+  e_clipboard: ['الحافظة مشغولة ببرنامج آخر', 'Another program is using the clipboard'], e_other: ['حدث خطأ', 'Something went wrong'],
+  // settings
+  general: ['عام', 'General'], keys: ['الاختصارات', 'Shortcuts'], about: ['حول', 'About'], lang: ['اللغة', 'Language'], theme: ['المظهر', 'Theme'], light: ['فاتح', 'Light'], dark: ['داكن', 'Dark'], auto: ['حسب ويندوز', 'Same as Windows'],
+  atStart: ['عند فتح البرنامج', 'When the program opens'], lastTabs: ['آخر التبويبات', 'The last tabs'], showExt: ['إظهار امتداد الملفات', 'Show file extensions'], askTrash: ['السؤال قبل الحذف إلى السلة', 'Ask before moving to the Recycle Bin'], foldersFirst: ['المجلدات أولاً', 'Folders first'],
+  q_trash: ['حذف {0} إلى السلة؟', 'Move {0} to the Recycle Bin?'], pressKey: ['اضغط الاختصار الجديد', 'Press the new shortcut'], keyUsed: ['مستخدم في: {0}', 'Used by: {0}'], resetKeys: ['استعادة الاختصارات الأصلية', 'Restore the original shortcuts'], keyHint: ['اضغط على أي اختصار لتغييره، وEsc للإلغاء.', 'Click a shortcut to change it. Esc cancels.'],
+  version: ['الإصدار {0}', 'Version {0}'], aboutT: ['مجموعة أدوات للملفات والنظام', 'A set of tools for files and the system'], openSrc: ['مكونات مفتوحة المصدر', 'Open source parts'],
+  saveFail: ['تعذر حفظ الإعدادات', 'The settings could not be saved'], copied: ['تم النسخ', 'Copied'],
+};
+let L = 0;
+export const setLang = l => { L = l === 'en' ? 1 : 0; document.documentElement.lang = L ? 'en' : 'ar'; document.documentElement.dir = L ? 'ltr' : 'rtl'; };
+export const lang = () => (L ? 'en' : 'ar');
+export const rtl = () => !L;
+export function t(k, ...a) {
+  const s = S[k]?.[L] ?? k;
+  return a.length ? s.replace(/\{(\d)\}/g, (_, i) => a[i]) : s;
+}
+export const has = k => k in S;
+export function count(n) {
+  if (n === 1) return t('oneItem');
+  if (n === 2) return t('twoItems');
+  const h = n % 100;
+  return t(h >= 3 && h <= 10 ? 'fewItems' : 'items', num(n));
+}
+/** After words such as «نسخ» and «حذف», where two items change their ending. */
+export const countOf = n => (n === 2 && !L ? 'عنصرين' : count(n));
+export const num = n => n.toLocaleString('en-US');
+export const errText = f => { const k = 'e_' + (f?.code || 'other'); return has(k) && k !== 'e_other' ? t(k) : t('e_other') + (f?.detail || f?.message ? ': \u2068' + (f.detail || f.message) + '\u2069' : ''); };
+export const allKeys = S;

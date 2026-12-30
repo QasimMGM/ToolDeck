@@ -40,6 +40,19 @@ pub struct Tree {
 }
 
 impl Tree {
+    /// A drive with nothing in it yet. Its own number is needed too: the journal reports changes in
+    /// the top folder by that number.
+    fn of(root: &Path) -> Tree {
+        let mut t = Tree::new();
+        t.know_root(root);
+        t
+    }
+    fn know_root(&mut self, root: &Path) {
+        let id = scan::id_of(root);
+        if id != 0 {
+            self.ids.insert(id, 0);
+        }
+    }
     fn new() -> Tree {
         let mut t = Tree::default();
         t.push(0, &Ent { name: String::new(), id: 0, size: 0, time: 0, flags: DIR as u8 });
@@ -171,6 +184,9 @@ impl Tree {
         let mut to = vec![u32::MAX; n];
         to[0] = 0;
         let mut id_of: HashMap<u32, u64> = self.ids.iter().map(|(id, i)| (*i, *id)).collect();
+        if let Some(id) = id_of.remove(&0) {
+            t.ids.insert(id, 0);
+        }
         // After changes a folder can stand behind its content, so parents are placed first.
         let mut way = vec![];
         for i in 1..n {
@@ -360,10 +376,11 @@ pub struct Vol {
 impl Vol {
     fn new(root: PathBuf, file: PathBuf) -> Vol {
         let now = Instant::now();
+        let tree = RwLock::new(Tree::of(&root));
         Vol {
             root,
             file,
-            tree: RwLock::new(Tree::new()),
+            tree,
             ready: AtomicBool::new(false),
             rebuild: AtomicBool::new(false),
             stop: AtomicBool::new(false),
@@ -374,7 +391,8 @@ impl Vol {
     /// From the saved file if there is one, else by reading the drive.
     fn open(&self) {
         let mut f = self.feed.lock().unwrap();
-        if let Ok((t, m)) = load(&self.file, &self.root) {
+        if let Ok((mut t, m)) = load(&self.file, &self.root) {
+            t.know_root(&self.root);
             *self.tree.write().unwrap() = t;
             f.mark = m;
             self.ready.store(true, SeqCst);
@@ -407,7 +425,7 @@ impl Vol {
         let t = Instant::now();
         f.mark = scan::mark(&self.root);
         f.sizes_only.clear();
-        let tree = RwLock::new(Tree::new());
+        let tree = RwLock::new(Tree::of(&self.root));
         walk(&tree, vec![(0, self.root.clone())], &self.stop);
         if !self.stop.load(SeqCst) {
             *self.tree.write().unwrap() = tree.into_inner().unwrap();
@@ -435,7 +453,7 @@ impl Vol {
                     f.sized = t0;
                     ids.extend(f.sizes_only.drain());
                 }
-                self.renew(f, |t| ids.iter().filter_map(|i| t.ids.get(i).copied()).chain((ids.iter().any(|i| i & 0xffff_ffff_ffff == 5)).then_some(0)).collect());
+                self.renew(f, |t| ids.iter().filter_map(|i| t.ids.get(i).copied()).collect());
                 self.ms[1].store(t0.elapsed().as_millis() as u64, SeqCst);
             }
         }
@@ -686,7 +704,14 @@ impl Index {
         self.poke();
         let Some((v, rel)) = self.vol(at) else { return false };
         if v.ready.load(SeqCst) {
-            if let Ok(mut f) = v.feed.try_lock() {
+            // The background may be looking for changes at this moment; that rarely takes long.
+            let t = Instant::now();
+            let mut f = v.feed.try_lock();
+            while f.is_err() && t.elapsed() < Duration::from_millis(400) && !stop.load(SeqCst) {
+                std::thread::sleep(Duration::from_millis(5));
+                f = v.feed.try_lock();
+            }
+            if let Ok(mut f) = f {
                 if f.mark.is_none() && f.built.elapsed() > REBUILD_AGE {
                     v.rebuild.store(true, SeqCst);
                 }
@@ -891,6 +916,9 @@ mod tests {
         let Changes::Known(names, _, next) = scan::changes(&root, mark) else { panic!("lost") };
         println!("{} folders changed, next {next:?}", names.len());
         assert!(names.contains(&id), "the changed folder is missing");
+        assert_eq!(scan::id_of(&d.join("in")), id);
+        println!("the drive itself is {:x}", scan::id_of(&root));
+        assert_ne!(scan::id_of(&root), 0);
         fs::remove_dir_all(&d).unwrap();
         let a = Instant::now();
         let t = read(&root);

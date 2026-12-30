@@ -20,6 +20,11 @@ pub fn list_with_id(p: &Path) -> io::Result<(u64, Vec<Ent>)> {
     sys::list(p)
 }
 
+/// The number of the folder itself, which is how the change journal names it (0: unknown).
+pub fn id_of(p: &Path) -> u64 {
+    sys::id_of(p)
+}
+
 /// Where the reading of a drive's change journal stands.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct Mark {
@@ -137,6 +142,16 @@ mod sys {
         }
     }
 
+    pub fn id_of(p: &Path) -> u64 {
+        use windows::Win32::Storage::FileSystem::{GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION};
+        let mut i = BY_HANDLE_FILE_INFORMATION::default();
+        let Ok(f) = open(p, 0x80) else { return 0 };
+        match unsafe { GetFileInformationByHandle(HANDLE(f.as_raw_handle()), &mut i) } {
+            Ok(()) => (i.nFileIndexHigh as u64) << 32 | i.nFileIndexLow as u64,
+            Err(_) => 0,
+        }
+    }
+
     fn control(f: &std::fs::File, code: u32, input: &[u64], out: &mut [u64]) -> Option<usize> {
         let mut n = 0u32;
         let i = (!input.is_empty()).then_some(input.as_ptr().cast());
@@ -213,11 +228,53 @@ mod sys {
         }
         Ok((own, v))
     }
+    pub fn id_of(p: &Path) -> u64 {
+        std::fs::metadata(p).map(|m| m.ino()).unwrap_or(0)
+    }
+    #[cfg(not(feature = "faketrash"))]
     pub fn mark(_: &Path) -> Option<Mark> {
         None
     }
+    #[cfg(not(feature = "faketrash"))]
     pub fn changes(_: &Path, _: Mark) -> Option<Changes> {
         None
+    }
+
+    // For tests: a stand-in for the change journal of Windows. Like the real one it names only the
+    // numbers of the folders that changed, the given root included.
+    #[cfg(feature = "faketrash")]
+    type Shot = std::collections::HashMap<u64, (Vec<(String, u64)>, Vec<(u64, u32)>)>;
+    #[cfg(feature = "faketrash")]
+    static SHOTS: std::sync::Mutex<Vec<Shot>> = std::sync::Mutex::new(vec![]);
+    #[cfg(feature = "faketrash")]
+    fn shot(p: &Path, out: &mut Shot) {
+        let Ok((id, mut v)) = list(p) else { return };
+        v.sort_by(|a, b| a.name.cmp(&b.name));
+        v.iter().filter(|e| e.flags & 9 == 1).for_each(|e| shot(&p.join(&e.name), out));
+        out.insert(id, (v.iter().map(|e| (e.name.clone(), e.id)).collect(), v.iter().map(|e| (e.size, e.time)).collect()));
+    }
+    #[cfg(feature = "faketrash")]
+    pub fn mark(root: &Path) -> Option<Mark> {
+        let mut now = Shot::new();
+        shot(root, &mut now);
+        let mut s = SHOTS.lock().unwrap();
+        s.push(now);
+        Some(Mark { journal: 1, next: s.len() as i64 - 1 })
+    }
+    #[cfg(feature = "faketrash")]
+    pub fn changes(root: &Path, from: Mark) -> Option<Changes> {
+        let next = mark(root)?;
+        let s = SHOTS.lock().unwrap();
+        let (old, new) = (s.get(from.next as usize)?, &s[next.next as usize]);
+        let (mut names, mut data) = (vec![], vec![]);
+        for id in old.keys().chain(new.keys()) {
+            match (old.get(id), new.get(id)) {
+                (Some(a), Some(b)) if a == b => {}
+                (Some(a), Some(b)) if a.0 == b.0 => data.push(*id),
+                _ => names.push(*id),
+            }
+        }
+        Some(Changes::Known(names, data, next))
     }
 }
 

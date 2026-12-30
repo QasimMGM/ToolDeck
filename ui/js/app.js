@@ -1,6 +1,6 @@
 import { t, setLang } from './i18n.js';
 import { $, $$, esc, el, ic, logo } from './util.js';
-import { win, startPath } from './platform.js';
+import { win, startPath, call } from './platform.js';
 import * as store from './store.js';
 import { actionFor, combo, shown } from './keys.js';
 import * as files from './files.js';
@@ -58,6 +58,7 @@ async function start() {
     await store.saveNow(); win.destroy();
   });
   win.show();
+  setTimeout(() => call('index_on', { on: S.index }).catch(() => {}), 1200);
 }
 
 addEventListener('keydown', e => {

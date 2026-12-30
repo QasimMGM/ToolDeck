@@ -1,11 +1,14 @@
 import { t, count, num, errText, rtl, lang } from './i18n.js';
-import { $, esc, el, ic, crumbs, parent, base, join, cleanPath, kindOf, extOf, typeText, bytes, when, nm, folderSvg, fileSvg, clamp, webImage, backIcon, fwdIcon, chev, samePath, isRoot } from './util.js';
+import { $, esc, el, ic, crumbs, parent, base, join, cleanPath, dirOf, kindOf, extOf, typeText, bytes, when, nm, folderSvg, fileSvg, clamp, webImage, backIcon, fwdIcon, chev, samePath, isRoot } from './util.js';
 import { call, thumbUrl, iconUrl, fileUrl } from './platform.js';
 import { S, save } from './store.js';
 import { shown } from './keys.js';
 import { Sizes, sizeText } from './sizes.js';
+import { Match } from './match.js';
+import { pdfHas } from './pdftext.js';
 
 const HEAD = 34;
+let paneNo = 0;
 const GRID = { icons: { w: 118, h: 112, px: 48 }, thumbs: { w: 192, h: 186, px: 128 } };
 let col, colL = '';
 const compare = (a, b) => { if (colL !== lang()) { colL = lang(); col = new Intl.Collator([colL, 'en'], { numeric: true, sensitivity: 'base' }); } return col.compare(a, b); };
@@ -17,6 +20,7 @@ export class Pane {
     this.path = path; this.items = []; this.vis = []; this.rows = []; this.off = [0];
     this.sel = new Set(); this.focus = -1; this.anchor = -1; this.hist = [path]; this.hi = 0; this.scrolls = {};
     this.q = ''; this.err = null; this.stamp = 0; this.busy = false; this.seq = 0; this.live = new Map();
+    this.no = ++paneNo; this.scope = 'here'; this.res = null; this.fseq = 0; this.back = {};
     this.z = {}; this.sizes = new Sizes((z, done) => this.gotSizes(z, done));
     this.el = el(`<section class="pane" tabindex="-1"><div class="ptop"></div><div class="phead"></div><div class="plist" tabindex="0" data-drop="here"><div class="pin"></div></div></section>`);
     this.top = $('.ptop', this.el); this.head = $('.phead', this.el); this.list = $('.plist', this.el); this.inn = $('.pin', this.el);
@@ -30,22 +34,26 @@ export class Pane {
     this.drawTop(); this.drawHead();
   }
 
+  /** Is there a list on the screen? On This PC only a search gives one. */
+  get listed() { return !!this.path || !!this.res; }
+
   // ---- top line
   drawTop() {
     this.top.innerHTML = `<button class="ib" data-a="back" data-tip="${esc(t('back'))} ${shown('back')}" aria-label="${esc(t('back'))}">${ic(backIcon(), 18)}</button>
       <button class="ib" data-a="forward" data-tip="${esc(t('forward'))} ${shown('forward')}" aria-label="${esc(t('forward'))}">${ic(fwdIcon(), 18)}</button>
       <button class="ib" data-a="up" data-tip="${esc(t('up'))} ${shown('up')}" aria-label="${esc(t('up'))}">${ic('up', 18)}</button>
       <div class="addr" data-tip=""></div>
-      <label class="flt">${ic('search', 16)}<input type="text" placeholder="${esc(t('filterS'))}" aria-label="${esc(t('filter'))}" spellcheck="false"><button class="fx" aria-label="${esc(t('clear'))}">${ic('x', 14)}</button></label>
+      <label class="flt">${ic('search', 16)}<input type="text" placeholder="${esc(t('filterS'))}" aria-label="${esc(t('filter'))}" spellcheck="false"><button class="scp" aria-haspopup="menu"></button><button class="fx" aria-label="${esc(t('clear'))}">${ic('x', 14)}</button></label>
       <button class="btn vb" aria-haspopup="menu"></button>`;
     this.addr = $('.addr', this.top); this.addr.removeAttribute('data-tip');
     this.fin = $('.flt input', this.top);
     this.fin.value = this.q;
     this.fin.oninput = () => this.setFilter(this.fin.value);
     this.fin.onkeydown = e => {
-      if (e.key === 'Escape') { this.setFilter(''); this.list.focus(); } else if (e.key === 'Enter' || e.key === 'ArrowDown') { this.list.focus(); if (this.vis.length) this.pick(0); } else { e.stopPropagation(); return; }
+      if (e.key === 'Escape') { this.setFilter(''); this.list.focus(); } else if (e.key === 'Enter' && this.res?.wait) this.setFilter(this.q, true); else if (e.key === 'Enter' || e.key === 'ArrowDown') { this.list.focus(); if (this.vis.length) this.pick(0); } else { e.stopPropagation(); return; }
       e.preventDefault(); e.stopPropagation();
     };
+    $('.scp', this.top).onclick = e => { const b = e.currentTarget; this.host.menuAt((this.path ? ['here', 'sub', 'text'] : ['sub', 'text']).map(k => ({ t: this.scopeText(k), sel: this.place() === k, on: () => { this.scope = k; this.fin.focus(); this.setFilter(this.q, true); } })), b); };
     $('.fx', this.top).onclick = () => { this.setFilter(''); this.fin.focus(); };
     $('[data-a=back]', this.top).onclick = () => this.go(-1);
     $('[data-a=forward]', this.top).onclick = () => this.go(1);
@@ -66,8 +74,16 @@ export class Pane {
     const vb = $('.vb', this.top);
     vb.innerHTML = ic(S.view, 17) + `<span>${esc(t('v_' + S.view))}</span>`;
     vb.setAttribute('aria-label', t('viewBtn')); vb.dataset.tip = t('viewBtn');
-    this.top.classList.toggle('nof', !this.path);
+    this.top.classList.toggle('nof', !this.listed);
+    this.drawScope();
+  }
+  /** Where the search looks: this folder, below it too, or inside the files too. */
+  place() { return !this.path && this.scope === 'here' ? 'sub' : this.scope; }
+  scopeText(k) { return t(k === 'sub' && !this.path ? 'sc_all' : 'sc_' + k); }
+  drawScope() {
     $('.flt', this.top).classList.toggle('on', !!this.q);
+    const b = $('.scp', this.top), s = this.scopeText(this.place());
+    b.innerHTML = `<span>${esc(s)}</span>${ic('down', 13)}`; b.dataset.tip = t('scope'); b.setAttribute('aria-label', t('scope') + ': ' + s);
   }
   /** Keeps the current folder in sight when the path is longer than its box. */
   endAddr() { const cr = $('.cr', this.addr); if (cr) cr.scrollLeft = rtl() ? -1e6 : 1e6; }
@@ -91,11 +107,11 @@ export class Pane {
     };
   }
   drawHead() {
-    const on = S.view === 'details' && !!this.path;
+    const on = S.view === 'details' && this.listed;
     this.head.style.display = on ? '' : 'none';
     if (!on) return;
     const c = S.cols, h = (k, w) => `<button class="hc" data-k="${k}" ${w ? `style="width:${w}px"` : ''} aria-sort="${S.sort === k ? (S.desc ? 'descending' : 'ascending') : 'none'}"><span>${esc(t(k))}</span>${S.sort === k ? ic(S.desc ? 'down' : 'up', 12) : ''}${w ? '<i class="hg"></i>' : ''}</button>`;
-    this.head.innerHTML = h('name') + h('size', c.s) + h('type', c.t) + h('date', c.d);
+    this.head.innerHTML = h('name') + (this.res ? h('where') : '') + h('size', c.s) + h('type', c.t) + h('date', c.d);
     for (const b of this.head.children) {
       b.onclick = e => { if (!e.target.closest('.hg') && !this.sizing) this.host.sort(b.dataset.k); };
       const g = $('.hg', b); if (!g) continue;
@@ -112,8 +128,10 @@ export class Pane {
 
   // ---- going places
   async nav(path, { keep, select } = {}) {
+    if (!keep) { this.leave(this.hi); for (const k in this.back) if (k > this.hi) delete this.back[k]; }
+    this.dropFind();
     if (!keep) { this.hist = [...this.hist.slice(0, this.hi + 1), path]; this.hi = this.hist.length - 1; }
-    this.q = ''; this.fin.value = '';
+    this.q = ''; this.fin.value = ''; if (this.scope === 'text') this.scope = 'here';
     this.path = path; this.sel.clear(); this.focus = this.anchor = -1;
     this.items = []; this.err = null; this.z = {}; this.sizes.want([]);
     this.drawAddr(); this.drawHead(); this.host.change(this, 'path');
@@ -123,14 +141,23 @@ export class Pane {
   go(d) {
     const i = this.hi + d;
     if (i < 0 || i >= this.hist.length) return;
-    const from = this.path; this.hi = i;
+    const from = this.path, old = this.back[i]; this.leave(this.hi); this.hi = i;
     const to = this.hist[i];
+    if (old) return this.again(to, old);
     return this.nav(to, { keep: true, select: parent(from) === to && from ? [base(from)] : null });
+  }
+  /** Results are kept for the way back, so opening one of them does not lose the others. */
+  leave(i) { if (this.res && !this.res.wait) this.back[i] = { q: this.q, scope: this.scope, res: { ...this.res, done: true }, items: this.items, sel: [...this.sel] }; else delete this.back[i]; }
+  again(path, o) {
+    this.dropFind(); this.seq++; this.busy = false;
+    this.path = path; this.q = this.fin.value = o.q; this.scope = o.scope; this.res = o.res; this.items = o.items; this.err = null; this.z = {}; this.sizes.want([]);
+    this.drawAddr(); this.drawHead(); this.host.change(this, 'path'); this.build(); this.selectNames(o.sel); this.load(false);
   }
   goUp() { if (this.path) { const from = this.path; return this.nav(parent(from), { select: [base(from)] }); } }
 
   /** fresh: a new folder. again: the user asked for a refresh, so sizes are counted again too. */
   async load(fresh, again) {
+    if (this.res) return again || (this.place() === 'sub' && this.res.done && !this.res.slow) ? this.runFind() : this.prune();
     const seq = ++this.seq, path = this.path;
     if (!path) { this.pc = await this.host.pcData(fresh); if (seq === this.seq) { this.items = []; this.build(); this.host.change(this, 'list'); } return; }
     if (fresh) { this.busy = true; this.waitT = setTimeout(() => { if (seq === this.seq && this.busy) this.build(); }, 250); }
@@ -149,7 +176,7 @@ export class Pane {
   }
   // ---- folder sizes
   wantSizes(again) {
-    const on = this.path && !this.err && S.dirSize && (S.view === 'details' || S.sort === 'size') && !this.host.slow(this.path);
+    const on = this.listed && !this.err && S.dirSize && (S.view === 'details' || S.sort === 'size') && !this.host.slow(this.path) && !(this.res && (!this.res.done || this.items.filter(i => i.f & 1).length > 200));
     if (!on) this.z = {};
     this.sizes.want(on ? (this.q ? this.items : this.vis).filter(i => (i.f & 9) === 1).map(i => join(this.path, i.n)) : [], again);
   }
@@ -165,24 +192,101 @@ export class Pane {
   sizeCell(c, it) { const z = this.zOf(it); c.textContent = sizeText(z); c.classList.toggle('cnt', !!z && !z[4]); }
   /** Asks the disk whether the folder changed; cheap, so it can run often. */
   async poll() {
-    if (!this.path || this.busy || this.renaming || this.polling) return;
+    if (!this.path || this.res || this.busy || this.renaming || this.polling) return;
     this.polling = true;
     try { const s = await call('stamp', { path: this.path }); if (s !== this.stamp) await this.load(false); } catch { /* next time */ } finally { this.polling = false; }
   }
-  setFilter(q) { this.q = q; if (this.fin.value !== q) this.fin.value = q; $('.flt', this.top).classList.toggle('on', !!q); this.build(); this.list.scrollTop = 0; this.host.change(this, 'list'); }
+
+  // ---- search
+  /** now: do not wait for more letters, or for Enter. */
+  setFilter(q, now) {
+    this.q = q; if (this.fin.value !== q) this.fin.value = q;
+    this.drawScope(); clearTimeout(this.ft);
+    const k = this.place();
+    if (!q.trim() || k === 'here') {
+      if (this.res) { this.dropFind(); this.drawScope(); this.items = []; this.showFind(); this.load(true); return; }
+      this.build(); this.list.scrollTop = 0; this.host.change(this, 'list');
+    } else if (k === 'text' && !now) {
+      // Reading files is work, so it starts when the user says so.
+      this.dropFind(); this.res = { wait: true }; this.items = []; this.showFind();
+    } else this.ft = setTimeout(() => this.runFind(), now ? 0 : 130);
+  }
+  showFind() {
+    this.top.classList.toggle('nof', !this.listed); this.drawHead(); this.build(); this.host.change(this, 'list');
+  }
+  dropFind() {
+    clearTimeout(this.ft); this.fseq++;
+    // Reading files is never the starting point; the wish for subfolders is kept.
+    if (this.res && !this.q.trim() && this.scope === 'text') this.scope = 'here';
+    if (this.res && !this.res.done && !this.res.wait) call('find_stop', { owner: this.no }).catch(() => {});
+    this.res = null;
+  }
+  async runFind() {
+    const seq = ++this.fseq, q = this.q, inside = this.place() === 'text', live = () => seq === this.fseq;
+    const m = new Match(q), rows = c => c.n.map((n, i) => ({ n, s: c.s[i], m: c.m[i], f: c.f[i] }));
+    let r; try { r = await call('find_start', { owner: this.no, root: this.path, q, inside, hidden: S.hidden }); } catch (f) { this.host.error(f); return; }
+    if (!live()) return;
+    const first = !this.res || this.res.wait || this.res.q !== q;
+    ++this.seq; this.busy = false; clearTimeout(this.waitT); this.err = null;
+    const res = (this.res = { q, no: r.no, found: 0, pdf: 0, seen: 0, done: false }), pdf = [];
+    let from = 0, got = 0, reading = 0, over = false;
+    const items = (this.items = []);
+    // The engine hands over the PDF files; two are read at a time here.
+    const readers = [];
+    const reader = async () => {
+      reading++;
+      while (live() && (pdf.length || !over)) {
+        const x = pdf.shift();
+        if (!x) { await new Promise(k => setTimeout(k, 120)); continue; }
+        if (await pdfHas(fileUrl(join(this.path, x.n), x.m), m, live).catch(() => false) && live()) { items.push(x); res.pdf++; }
+      }
+      reading--;
+    };
+    let wait = 120, drawn = -1, at = 0;
+    for (;;) {
+      const v = rows(r.items), p = rows(r.pdf);
+      items.push(...v); from += v.length; got += p.length; pdf.push(...p);
+      res.found = r.total; res.seen = r.seen; res.slow = r.slow; over = r.done;
+      if (got && !readers.length) readers.push(reader(), reader());
+      res.done = over && !reading;
+      const n = items.length, now = performance.now();
+      if ((n !== drawn || res.done) && !this.renaming && (!at || res.done || now - at > 350)) {
+        if (first && !at) { this.showFind(); this.list.scrollTop = 0; } else this.build();
+        drawn = n; at = now;
+      }
+      this.host.change(this, 'find');
+      if (res.done) break;
+      await new Promise(k => setTimeout(k, wait)); wait = Math.min(400, wait * 1.3);
+      if (!live()) return;
+      try { r = over ? { ...r, items: { n: [] }, pdf: { n: [] } } : await call('find_poll', { owner: this.no, from, pdf: got }); } catch { return; }
+      if (!live() || (!over && r.no !== res.no)) return;
+    }
+    this.wantSizes(); this.host.change(this, 'list');
+  }
+  /** Takes away what is no longer there, without searching again. */
+  async prune() {
+    if (this.res.wait || !this.items.length) return;
+    const items = this.items, seq = this.fseq;
+    let ok; try { ok = await call('still', { paths: items.map(i => join(this.path, i.n)) }); } catch { return; }
+    if (seq !== this.fseq || items !== this.items || this.renaming || !ok.includes(false)) return;
+    const gone = ok.filter((x, i) => !x && i < items.length).length;
+    for (let i = ok.length - 1; i >= 0; i--) if (!ok[i]) items.splice(i, 1);
+    this.res.found = Math.max(0, this.res.found - gone);
+    this.build(); this.host.change(this, 'list');
+  }
 
   // ---- order and rows
   build() {
-    const q = this.q.trim().toLowerCase();
+    const q = this.res ? '' : this.q.trim();
     let v = this.items;
     if (!S.hidden) v = v.filter(i => !(i.f & 6));
     this.total = v.length;
-    if (q) v = v.filter(i => i.n.toLowerCase().includes(q));
+    if (q) { const m = new Match(q); v = v.filter(i => m.name(i.n)); }
     else if (S.hidden) v = v.slice();
     const fo = this.vis[this.focus]?.n, an = this.vis[this.anchor]?.n;
     if (S.sort === 'size') for (const i of v) i.z = i.f & 1 ? this.zOf(i)?.[0] || 0 : i.s;
-    const byName = (a, b) => compare(a.n, b.n);
-    const key = { name: byName, size: (a, b) => a.z - b.z || byName(a, b), type: (a, b) => compare(extOf(a.n), extOf(b.n)) || byName(a, b), date: (a, b) => a.m - b.m || byName(a, b) }[S.sort];
+    const byName = this.res ? (a, b) => compare(base(a.n), base(b.n)) || compare(a.n, b.n) : (a, b) => compare(a.n, b.n);
+    const key = { name: byName, size: (a, b) => a.z - b.z || byName(a, b), type: (a, b) => compare(extOf(a.n), extOf(b.n)) || byName(a, b), date: (a, b) => a.m - b.m || byName(a, b), where: this.res ? (a, b) => compare(dirOf(a.n), dirOf(b.n)) || byName(a, b) : byName }[S.sort];
     const dir = S.desc ? -1 : 1;
     const g = S.group !== 'none' ? groupers[S.group]() : null;
     if (g) for (const i of v) i.g = g.of(i);
@@ -222,12 +326,12 @@ export class Pane {
 
   paint() {
     const note = $('.note', this.list); note?.remove();
-    this.list.classList.toggle('pch', !this.path);
-    if (!this.path) { this.host.drawPc(this); return; }
+    this.list.classList.toggle('pch', !this.listed);
+    if (!this.listed) { this.host.drawPc(this); return; }
     $('.pcbox', this.list)?.remove();
     if (!this.vis.length) {
       this.live.forEach(e => e.remove()); this.live.clear();
-      const m = this.busy ? t('loading') : this.err ? errText(this.err) : this.q && this.total ? t('noMatch') : t('empty');
+      const m = this.res ? t(this.res.wait ? 'pressEnter' : this.res.done ? 'noMatch' : 'searching') : this.busy ? t('loading') : this.err ? errText(this.err) : this.q && this.total ? t('noMatch') : t('empty');
       this.list.append(el(`<div class="note">${this.err ? ic('warn', 30) : ''}<span>${esc(m)}</span></div>`));
       return;
     }
@@ -253,7 +357,7 @@ export class Pane {
     e.classList.toggle('on', on); e.classList.toggle('fo', i === this.focus); e.setAttribute('aria-selected', on);
     e.classList.toggle('cut', this.host.isCut(join(this.path, it.n)));
   }
-  shownName(it) { const x = extOf(it.n); return !S.ext && x && !(it.f & 1) ? it.n.slice(0, -x.length - 1) : it.n; }
+  shownName(it) { const x = extOf(it.n), n = this.res ? base(it.n) : it.n; return !S.ext && x && !(it.f & 1) ? n.slice(0, -x.length - 1) : n; }
   icon(it, px) {
     if (it.f & 1) return `<span class="fi">${folderSvg(px)}</span>`;
     const p = join(this.path, it.n), own = /^(exe|lnk|ico|url|scr|cur)$/.test(extOf(it.n));
@@ -266,7 +370,7 @@ export class Pane {
     const link = it.f & 8 ? ic('link', 11, 'lk') : '', dim = it.f & 6 ? 'dim' : '';
     let e;
     if (!g) {
-      e = el(`<div class="row ${dim}" ${attr} style="top:${top}px"><div class="c0">${this.icon(it, 20)}${link}${nm(this.shownName(it))}</div><div class="c1">${dir ? '' : bytes(it.s)}</div><div class="c2">${esc(typeText(it))}</div><div class="c3">${esc(when(it.m))}</div></div>`);
+      e = el(`<div class="row ${dim}" ${attr} style="top:${top}px"><div class="c0">${this.icon(it, 20)}${link}${nm(this.shownName(it))}</div>${this.res ? `<div class="c4"><bdi dir="ltr">${dirOf(it.n).split(/[\\/]/).map(s => `<bdi>${esc(s)}</bdi>`).join('\\')}</bdi></div>` : ''}<div class="c1">${dir ? '' : bytes(it.s)}</div><div class="c2">${esc(typeText(it))}</div><div class="c3">${esc(when(it.m))}</div></div>`);
     } else {
       const big = !dir && (S.view === 'thumbs' || kindOf(it.n) === 'image');
       const pic = big ? `<span class="fi big" style="height:${g.px}px"><img draggable="false" class="th" src="${esc(thumbUrl(join(this.path, it.n), Math.round(g.px * Math.max(1, devicePixelRatio)), it.m))}" alt=""></span>` : this.icon(it, g.px);
@@ -274,6 +378,7 @@ export class Pane {
       e = el(`<div class="cell ${dim}" ${attr} style="top:${top}px;inset-inline-start:${x}px;width:${g.w - 6}px;height:${g.h - 6}px"><div class="pic" style="height:${g.px + 8}px">${pic}${link}</div>${nm(this.shownName(it), 'nm two')}</div>`);
     }
     if (!g && dir) this.sizeCell($('.c1', e), it);
+    if (this.res) (g ? e : $('.c4', e)).dataset.tip = join(this.path, dirOf(it.n)) || it.n;
     const img = $('img', e);
     if (img) img.onerror = () => {
       if (img.classList.contains('th') && webImage(it.n) && it.s < 25e6 && !img.dataset.f) { img.dataset.f = 1; img.src = fileUrl(join(this.path, it.n), it.m); return; }
@@ -319,7 +424,7 @@ export class Pane {
     if (a < y) this.list.scrollTop = r <= 1 ? 0 : a - 4; else if (b > y + this.h) this.list.scrollTop = b - this.h + 6;
   }
   move(key, e) {
-    if (!this.path || !this.vis.length) return false;
+    if (!this.listed || !this.vis.length) return false;
     const grid = this.per > 1 || S.view !== 'details';
     const next = rtl() ? 'ArrowLeft' : 'ArrowRight', prev = rtl() ? 'ArrowRight' : 'ArrowLeft';
     let i = this.focus;
@@ -345,7 +450,7 @@ export class Pane {
     this.ty = now - (this.tyT || 0) < 900 ? this.ty + ch : ch; this.tyT = now;
     const q = this.ty.toLowerCase(), one = [...q].every(c => c === q[0]), s = one ? q[0] : q;
     const n = this.vis.length, from = one || q.length === 1 ? this.focus + 1 : Math.max(0, this.focus);
-    for (let k = 0; k < n; k++) { const i = (from + k) % n; if (this.vis[i].n.toLowerCase().startsWith(s)) { this.pick(i); return; } }
+    for (let k = 0; k < n; k++) { const i = (from + k) % n; if ((this.res ? base(this.vis[i].n) : this.vis[i].n).toLowerCase().startsWith(s)) { this.pick(i); return; } }
   }
 
   // ---- renaming in place
@@ -353,7 +458,7 @@ export class Pane {
     const i = name !== undefined ? this.index.get(name) : this.focus;
     if (i === undefined || i < 0 || this.renaming) return;
     this.pick(i); const e = this.live.get(i); if (!e) return;
-    const it = this.vis[i], old = it.n, x = it.f & 1 ? '' : extOf(old), hid = !S.ext && x ? old.slice(-x.length - 1) : '', lab = $('.nm', e);
+    const it = this.vis[i], full = join(this.path, it.n), old = this.res ? base(it.n) : it.n, x = it.f & 1 ? '' : extOf(old), hid = !S.ext && x ? old.slice(-x.length - 1) : '', lab = $('.nm', e);
     const inp = el(`<input class="rn" dir="auto" spellcheck="false" aria-label="${esc(t('rename'))}">`);
     // With extensions hidden the box shows the name alone, and the extension stays as it is.
     inp.value = hid ? old.slice(0, -hid.length) : old; lab.replaceWith(inp); this.renaming = true; e.classList.add('rnm');
@@ -365,7 +470,9 @@ export class Pane {
       let v = inp.value.trim();
       if (v && hid && !v.toLowerCase().endsWith(hid.toLowerCase())) v += hid;
       if (ok && v && v !== old) {
-        try { await call('rename', { path: join(this.path, old), name: v }); this.renaming = false; await this.load(false); this.selectNames([v]); this.host.after(); this.list.focus(); return; } catch (f) { this.host.error(f, old); }
+        try { await call('rename', { path: full, name: v }); this.renaming = false;
+          if (this.res) { this.sel.clear(); it.n = it.n.slice(0, it.n.length - old.length) + v; this.build(); this.selectNames([it.n]); this.host.after(); this.list.focus(); return; }
+          await this.load(false); this.selectNames([v]); this.host.after(); this.list.focus(); return; } catch (f) { this.host.error(f, old); }
       }
       this.renaming = false; this.build(); this.list.focus();
     };
@@ -374,9 +481,14 @@ export class Pane {
     inp.onpointerdown = k => k.stopPropagation();
   }
   status() {
-    if (!this.path) return '';
+    if (!this.listed) return '';
     const n = this.sel.size;
     if (n) { const v = this.selected(), files = v.filter(i => !(i.f & 1)), z = v.map(i => this.zOf(i)), all = v.every((i, k) => !(i.f & 1) || z[k]?.[4]), s = files.reduce((a, i) => a + i.s, 0) + (all ? z.reduce((a, k) => a + (k?.[0] || 0), 0) : 0); return `<b>${esc(t('selN', count(n)))}</b>${files.length || all ? ` <span>${bytes(s)}</span>` : ''}`; }
+    if (this.res) {
+      if (this.res.wait) return '';
+const k = this.items.length, sum = this.res.found + this.res.pdf;
+      return esc(t('results', num(sum))) + (sum > k ? ` <span>${esc(t('firstN', num(k)))}</span>` : '') + (this.res.done ? '' : ` <span>${esc(t('searching'))} ${num(this.res.seen)}</span>`);
+    }
     return this.q ? esc(t('filtered', num(this.vis.length), count(this.total))) : esc(count(this.vis.length));
   }
 }
@@ -388,6 +500,6 @@ const groupers = {
     return { of: i => (i.m >= day ? 0 : i.m >= day - 864e5 ? 1 : i.m >= day - 6 * 864e5 ? 2 : i.m >= mo ? 3 : i.m >= y ? 4 : 5), title: g => t(['g_today', 'g_yest', 'g_week', 'g_month', 'g_year', 'g_old'][g]) };
   },
   size: () => ({ of: i => (i.f & 1 ? 0 : i.s === 0 ? 1 : i.s < 1048576 ? 2 : i.s < 104857600 ? 3 : i.s < 1073741824 ? 4 : 5), title: g => t(['folder', 'g_s0', 'g_s1', 'g_s2', 'g_s3', 'g_s4'][g]) }),
-  name: () => { const m = new Map(), v = []; const f = i => { const c = i.n[0].toUpperCase(); return /[0-9]/.test(c) ? '0-9' : /\p{L}/u.test(c) ? c.replace(/[أإآٱ]/, 'ا') : '#'; }; return { of: i => { const c = f(i); if (!m.has(c)) { m.set(c, c === '#' ? 0 : c === '0-9' ? 1 : c.codePointAt(0)); v[m.get(c)] = c; } return m.get(c); }, title: g => v[g] }; },
+  name: () => { const m = new Map(), v = []; const f = i => { const c = base(i.n)[0].toUpperCase(); return /[0-9]/.test(c) ? '0-9' : /\p{L}/u.test(c) ? c.replace(/[أإآٱ]/, 'ا') : '#'; }; return { of: i => { const c = f(i); if (!m.has(c)) { m.set(c, c === '#' ? 0 : c === '0-9' ? 1 : c.codePointAt(0)); v[m.get(c)] = c; } return m.get(c); }, title: g => v[g] }; },
 };
 export { isRoot, samePath };

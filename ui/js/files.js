@@ -28,7 +28,7 @@ const host = {
   isCut: p => cutSet.has(p),
   press, menu: itemMenu,
   sort(k) { set(S.sort === k ? { desc: !S.desc } : { sort: k, desc: k === 'size' || k === 'date' }); rebuild(); },
-  viewMenu: b => menuAt(viewList(), b),
+  viewMenu: b => menuAt(viewList(), b), menuAt,
   restyle: () => widths(),
   after: () => { refreshOthers(); undoState(); },
   slow: p => p.startsWith('\\\\') || /network|optical/.test(drives.find(d => inside(p, d.path))?.kind || ''),
@@ -49,9 +49,9 @@ export async function init(goSection) {
   jobs.init({ finished });
   await loadPlaces();
   win.onDrop(outside);
-  addEventListener('focus', () => { woke = performance.now(); if (root.isConnected) visible().forEach(p => (p.path ? !p.renaming && p.load(false) : p.load(true))); });
+  addEventListener('focus', () => { woke = performance.now(); if (root.isConnected) visible().forEach(p => (p.listed ? !p.renaming && p.load(false) : p.load(true))); });
   setInterval(() => { if (root.isConnected && document.hasFocus() && !document.hidden) visible().forEach(p => p.poll()); }, 1500);
-  setInterval(async () => { if (root.isConnected && document.hasFocus()) { const a = JSON.stringify(drives); await loadPlaces(); if (a !== JSON.stringify(drives)) visible().forEach(p => !p.path && p.paint()); } }, 5000);
+  setInterval(async () => { if (root.isConnected && document.hasFocus()) { const a = JSON.stringify(drives); await loadPlaces(); if (a !== JSON.stringify(drives)) visible().forEach(p => !p.listed && p.paint()); } }, 5000);
   return root;
 }
 async function loadPlaces() {
@@ -197,7 +197,7 @@ function drawTools() {
   for (const b of $$('button', tools)) b.onclick = () => run(b.dataset.a);
 }
 function markTools() {
-  const p = pane(), n = p.sel.size, all = p.vis.length, off = { mkdir: !p.path, undo: !undos.n, redo: !undos.redo, cut: !n, copy: !n, paste: !p.path, rename: n !== 1, del: !n, selectAll: !p.path || n === all, selectNone: !n, invert: !p.path || !all };
+  const p = pane(), n = p.sel.size, all = p.vis.length, off = { mkdir: !p.path || !!p.res, undo: !undos.n, redo: !undos.redo, cut: !n, copy: !n, paste: !p.path || !!p.res, rename: n !== 1, del: !n, selectAll: !p.listed || n === all, selectNone: !n, invert: !p.listed || !all };
   for (const b of $$('button', tools)) {
     const a = b.dataset.a; b.disabled = !!off[a];
     if (a === 'split' || a === 'pane') { const on = a === 'split' ? cur.split : S.preview; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
@@ -208,7 +208,7 @@ async function undoState() { try { undos = await call('undo_info'); } catch { /*
 async function refresh() {
   const b = $('[data-a=refresh] .ic', tools); b.classList.remove('spin'); void b.getBoundingClientRect(); b.classList.add('spin');
   panel.drop();
-  await Promise.all([loadPlaces(), ...visible().map(p => (p.renaming ? null : p.load(!p.path, true)))]);
+  await Promise.all([loadPlaces(), ...visible().map(p => (p.renaming ? null : p.load(!p.listed, true)))]);
   update(true); told = t('refreshed'); drawBar(); clearTimeout(toldT); toldT = setTimeout(() => { told = ''; drawBar(); }, 1600);
 }
 
@@ -217,7 +217,7 @@ let told = '', toldT;
 let pt;
 function update(force) {
   if (!cur) return;
-  drawBar(); markTools(); root.classList.toggle('two', cur.split);
+  drawBar(); markTools(); root.classList.toggle('dual', cur.split);
   root.classList.toggle('nopv', !S.preview);
   if (!S.preview) { panel.drop(); return; }
   clearTimeout(pt); const p = pane(); pt = setTimeout(() => { if (p === pane()) panel.update(p, force === true); }, 110);
@@ -231,12 +231,12 @@ async function openItem(p, it) {
   try { await call('open', { path }); } catch (f) { host.error(f, it.n); }
 }
 async function sh(what, paths, ext) { try { return await shell(what, paths, ext); } catch (f) { host.error(f, base(paths[0])); } }
-function setCut(v) { cutSet = new Set(v); everyPane().forEach(p => p.path && p.live.forEach((e, i) => typeof i === 'number' && p.mark(e, i))); }
+function setCut(v) { cutSet = new Set(v); everyPane().forEach(p => p.listed && p.live.forEach((e, i) => typeof i === 'number' && p.mark(e, i))); }
 async function clip(cut) {
   const v = pane().paths(); if (!v.length) return;
   try { await call('clip_set', { paths: v, cut }); setCut(cut ? v : []); } catch (f) { host.error(f); }
 }
-async function paste(dir = pane().path) {
+async function paste(dir = pane().res ? '' : pane().path) {
   if (!dir) return;
   try {
     const c = await call('clip_get'); if (!c.paths.length) return;
@@ -256,7 +256,7 @@ async function remove(forever) {
   jobs.start(forever ? 'delete' : 'trash', v);
 }
 async function newFolder() {
-  const p = pane(); if (!p.path) return;
+  const p = pane(); if (!p.path || p.res) return;
   try {
     const x = await call('mkdir', { dir: p.path, name: t('mkdir') });
     if (p.q) p.setFilter('');
@@ -264,14 +264,14 @@ async function newFolder() {
   } catch (f) { host.error(f); }
 }
 function toOther(op) { const o = other(); if (o?.path) jobs.start(op, pane().paths(), o.path); }
-function refreshOthers() { visible().forEach(p => p !== pane() && p.path && p.load(false)); }
+function refreshOthers() { visible().forEach(p => p !== pane() && p.listed && p.load(false)); }
 
 async function finished(j) {
   undoState(); if (panel.dir) panel.drop();
-  await Promise.all(visible().map(p => (p.path && !p.renaming ? p.load(false) : null)));
+  await Promise.all(visible().map(p => (p.listed && !p.renaming ? p.load(false) : null)));
   const back = j.op === 'undo' || j.op === 'redo';
   if (j.made.length && (j.op === 'copy' || j.op === 'move' || back)) {
-    const d = parent(j.made[0]), p = visible().find(x => x.path && samePath(x.path, d));
+    const d = parent(j.made[0]), p = visible().find(x => x.path && !x.res && samePath(x.path, d));
     if (p && !(other() && !back && p !== pane())) p.selectNames(j.made.filter(m => samePath(parent(m), d)).map(base));
   }
   const p = pane();
@@ -285,11 +285,11 @@ export function run(a) {
     back: () => p.go(-1), forward: () => p.go(1), up: () => p.goUp(), refresh, address: () => p.editPath(), filter: () => { p.fin.focus(); p.fin.select(); },
     newTab: () => add(), closeTab: () => closeTab(), nextTab: () => step(1), prevTab: () => step(-1), split: toggleSplit, pane: togglePanel,
     switchPane: () => { if (cur.split) { cur.active = 1 - cur.active; marks(); update(true); pane().list.focus(); } },
-    look: () => { if (p.path && p.focus >= 0 && p.vis[p.focus]) { if (!p.sel.has(p.vis[p.focus].n) || p.sel.size > 1) p.pick(p.focus); look = new Look(p, it => openItem(p, it)); } },
+    look: () => { if (p.listed && p.focus >= 0 && p.vis[p.focus]) { if (!p.sel.has(p.vis[p.focus].n) || p.sel.size > 1) p.pick(p.focus); look = new Look(p, it => openItem(p, it)); } },
     copy: () => clip(false), cut: () => clip(true), paste: () => paste(), toOther: () => toOther('copy'), moveOther: () => toOther('move'), undo: () => jobs.undo(), redo: () => jobs.redo(),
-    rename: () => { if (p.path && p.focus >= 0 && p.sel.size) p.rename(); }, mkdir: newFolder, del: () => remove(false), delForever: () => remove(true),
-    selectAll: () => p.path && p.all(), selectNone: () => p.clearSel(), invert: () => p.path && p.invert(), copyPath: () => copyPath(), props: () => { const x = p.path ? p.paths()[0] || p.path : p.pcSel; if (x) sh('properties', [x]); },
-    v_details: () => view('details'), v_icons: () => view('icons'), v_thumbs: () => view('thumbs'), hidden: () => { set({ hidden: !S.hidden }); rebuild(); update(); },
+    rename: () => { if (p.listed && p.focus >= 0 && p.sel.size) p.rename(); }, mkdir: newFolder, del: () => remove(false), delForever: () => remove(true),
+    selectAll: () => p.listed && p.all(), selectNone: () => p.clearSel(), invert: () => p.listed && p.invert(), copyPath: () => copyPath(), props: () => { const x = p.listed ? p.paths()[0] || p.path : p.pcSel; if (x) sh('properties', [x]); },
+    v_details: () => view('details'), v_icons: () => view('icons'), v_thumbs: () => view('thumbs'), hidden: () => { set({ hidden: !S.hidden }); rebuild(); update(); visible().forEach(q => q.res && q.runFind()); },
   }[a];
   if (!f) return false;
   f(); return true;
@@ -308,17 +308,19 @@ const viewList = () => [
 ];
 
 function itemMenu(p, e, i) {
-  if (!p.path) return;
+  if (!p.listed) return;
   const x = e.clientX, y = e.clientY;
-  const win = paths => ({ t: t('winMenu'), i: 'system', on: async () => { await sh('menu', paths, e.shiftKey); visible().forEach(q => q.path && !q.renaming && q.load(false)); } });
+  const win = paths => ({ t: t('winMenu'), i: 'system', on: async () => { await sh('menu', paths, e.shiftKey); visible().forEach(q => q.listed && !q.renaming && q.load(false)); } });
   if (i < 0) {
     p.clearSel();
+    if (p.res) return menu([{ t: t('viewBtn'), i: S.view, sub: viewList() }, { t: t('refresh'), i: 'refresh', k: shown('refresh'), on: () => run('refresh') }], x, y);
     return menu([{ t: t('viewBtn'), i: S.view, sub: viewList() }, { t: t('refresh'), i: 'refresh', k: shown('refresh'), on: () => run('refresh') }, '-', { t: t('paste'), i: 'pasteI', k: shown('paste'), on: () => paste(p.path) }, { t: t('mkdir'), i: 'plus', k: shown('mkdir'), on: newFolder }, { t: t('undo'), i: 'undo', k: shown('undo'), off: !undos.n, on: () => jobs.undo() }, { t: t('redo'), i: 'redo', k: shown('redo'), off: !undos.redo, on: () => jobs.redo() }, '-', { t: t('copyPath'), i: 'link', k: shown('copyPath'), on: copyPath }, { t: t('reveal'), i: 'files', on: () => call('reveal', { path: p.path }).catch(f => host.error(f)) }, { t: t('props'), i: 'settings', on: () => sh('properties', [p.path]) }, win([p.path])], x, y);
   }
   if (!p.sel.has(p.vis[i].n)) p.pick(i); else { p.focus = i; p.paint(); }
   const v = p.paths(), one = v.length === 1, it = p.vis[i], dir = one && it.f & 1, o = other();
   menu([
     one && { t: t('open'), i: dir ? 'files' : 'file', k: 'Enter', on: () => openItem(p, it) },
+    p.res && one && { t: t('openPlace'), i: 'files', on: () => p.nav(parent(v[0]), { select: [base(v[0])] }) },
     dir && { t: t('openTab'), i: 'plus', on: () => add(v[0]) }, dir && o && { t: t('openOther'), i: 'split', on: () => o.nav(v[0]) },
     one && !dir && { t: t('openWith'), on: () => sh('open_with', v) }, one && { t: t('look'), i: 'search', k: shown('look'), on: () => run('look') }, '-',
     { t: t('cut'), i: 'cutI', k: shown('cut'), on: () => clip(true) }, { t: t('copy'), i: 'copyI', k: shown('copy'), on: () => clip(false) }, dir && { t: t('paste'), i: 'pasteI', on: () => paste(v[0]) },
@@ -330,7 +332,7 @@ function itemMenu(p, e, i) {
 
 // ---- mouse: select, frame, drag
 function press(p, e) {
-  if (e.target.closest('input,button') || !p.path) return;
+  if (e.target.closest('input,button') || !p.listed) return;
   // A slow second click on the name of the one chosen item starts renaming it.
   const now = performance.now(), i = p.at(e.target), add_ = e.ctrlKey, n0 = i >= 0 ? p.vis[i].n : '';
   const again = i >= 0 && !add_ && !e.shiftKey && p.sel.size === 1 && p.sel.has(n0) && e.target.closest('.nm') && document.activeElement === p.list && now - woke > 400 && now - (p.pickedAt || 0) > 500;
@@ -398,7 +400,7 @@ function target(x, y, src, k) {
   const e = document.elementFromPoint(x, y)?.closest('[data-drop]'); if (!e) return null;
   let dir, mark = e, tab;
   if (e.dataset.drop === 'dir') dir = e.dataset.path;
-  else if (e.dataset.drop === 'tab') { tab = tabs[+e.dataset.t]; dir = tab?.panes[tab.active].path; } else { const p = visible().find(q => q.list === e); dir = p?.path; mark = p?.el; }
+  else if (e.dataset.drop === 'tab') { tab = tabs[+e.dataset.t]; dir = tab?.panes[tab.active].path; } else { const p = visible().find(q => q.list === e); dir = p?.res ? '' : p?.path; mark = p?.el; }
   if (!dir) return tab ? { tab } : null;
   const op = k.ctrl ? 'copy' : k.shift ? 'move' : drive(dir) === drive(src[0]) ? 'move' : 'copy';
   if (src.some(s => inside(dir, s)) || (op === 'move' && src.every(s => samePath(parent(s), dir)))) return { tab };
@@ -429,7 +431,7 @@ function dragging(p, src) {
       if (m.clientX < 0 || m.clientY < 0 || m.clientX >= innerWidth || m.clientY >= innerHeight) {
         // Over the edge: Windows takes the files from here to any other program.
         out = true; p.letGo?.(); done();
-        sh('drag', src).then(() => visible().forEach(q => q.path && q.load(false)));
+        sh('drag', src).then(() => visible().forEach(q => q.listed && q.load(false)));
         return;
       }
       lay();
@@ -460,7 +462,7 @@ export function key(e) {
   if (e.key === 'Enter' && !e.ctrlKey && !e.altKey) { const v = p.selected(); if (v.length === 1) openItem(p, v[0]); else if (v.length > 1 && v.length <= 15) v.filter(i => !(i.f & 1)).forEach(i => openItem(p, i)); return !!v.length; }
   if (e.key === 'Escape') { if (p.q) p.setFilter(''); else if (cutSet.size) { setCut([]); call('clip_clear').catch(() => {}); } else p.clearSel(); return true; }
   if (p.move(e.key, e)) return true;
-  if (p.path && e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.altKey) { p.typed(e.key); return true; }
+  if (p.listed && e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.altKey) { p.typed(e.key); return true; }
   return false;
 }
 export const lookOpen = () => !!$('#look');

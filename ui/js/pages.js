@@ -1,10 +1,11 @@
-import { t, setLang } from './i18n.js';
-import { $, $$, esc, el, ic, logo } from './util.js';
+import { t, num, rtl, setLang } from './i18n.js';
+import { call } from './platform.js';
+import { $, $$, esc, el, ic, ltr, logo } from './util.js';
 import { S, set, saveNow } from './store.js';
 import { DEFAULTS, keyOf, pretty, combo, setKey, resetKeys, actionFor } from './keys.js';
 import * as files from './files.js';
 
-export const VERSION = '0.1.2';
+export const VERSION = '0.2.0';
 export const TOOLS = { tools: ['rename', 'attr', 'zip', 'conv', 'sync', 'unlock'], space: ['size', 'dup', 'clean', 'empty'], system: ['info', 'drv', 'apps', 'boot', 'disk'], protect: ['vault', 'shred', 'undel', 'hash'] };
 
 const tool = k => (k === 'files' ? `<button class="tl" data-go="files"><b>${esc(t('t_files'))}</b><span>${esc(t('d_files'))}</span></button>` : `<div class="tl off"><b>${esc(t('t_' + k))}<em>${esc(t('soon'))}</em></b><span>${esc(t('d_' + k))}</span></div>`);
@@ -40,8 +41,8 @@ export function settings(redraw) {
     for (const b of $$('button', c)) b.onclick = () => { set({ color: b.dataset.c }); $$('button', c).forEach(x => x.setAttribute('aria-checked', x === b)); theme(); };
     box.append(c);
     seg(t('atStart'), 'start', [['pc', t('pc')], ['last', t('lastTabs')]]);
-  } else if (part === 'files') { tick('foldersFirst', t('foldersFirst')); tick('ext', t('showExt')); tick('hidden', t('hidden')); tick('dirSize', t('dirSize')); tick('askTrash', t('askTrash')); } else if (part === 'keys') keysPage(box);
-  else box.append(el(`<div class="abt">${logo(92)}<div><h2>ToolDeck</h2><p>${esc(t('aboutT'))}</p><p>${esc(t('version', VERSION))}</p><p dir="ltr">© QasimMGM</p></div><p class="os">${esc(t('openSrc'))}: <bdi dir="ltr">Tauri, windows-rs, trash-rs, encoding_rs (MIT / Apache 2.0), PDF.js (Apache 2.0), IBM Plex Sans Arabic (OFL 1.1)</bdi></p></div>`));
+  } else if (part === 'files') { tick('foldersFirst', t('foldersFirst')); tick('ext', t('showExt')); tick('hidden', t('hidden')); tick('dirSize', t('dirSize')); tick('askTrash', t('askTrash')); indexRow(box); } else if (part === 'keys') keysPage(box);
+  else box.append(el(`<div class="abt">${logo(92)}<div><h2>ToolDeck</h2><p>${esc(t('aboutT'))}</p><p>${esc(t('version', VERSION))}</p><p dir="ltr">© QasimMGM</p></div><p class="os">${esc(t('openSrc'))}: <bdi dir="ltr">Tauri, windows-rs, trash-rs, encoding_rs, memchr, zip (MIT / Apache 2.0), PDF.js (Apache 2.0), IBM Plex Sans Arabic (OFL 1.1)</bdi></p></div>`));
   return e;
 }
 function keysPage(box) {
@@ -60,6 +61,20 @@ function keysPage(box) {
     };
     addEventListener('keydown', k, true); b.onblur = end; b.focus();
   };
+}
+/** The only setting of the search: on or off, and what it knows now. */
+function indexRow(box) {
+  const r = el(`<label class="set two2"><span>${esc(t('index'))}<small>${esc(t('indexT'))}</small><small class="ixs"></small></span><input type="checkbox" ${S.index ? 'checked' : ''}></label>`);
+  box.append(r);
+  const show = async () => {
+    if (!r.isConnected) return;
+    let s; try { s = await call('index_status'); } catch { return; }
+    $('.ixs', r).textContent = s.on ? s.vols.map(v => t(v.ready ? 'ixReady' : 'ixRead', ltr(v.root.replace(/\\$/, '')), num(v.n))).join(rtl() ? '، ' : ', ') : '';
+    $('.ixs', r).title = s.vols.map(v => `${v.root} journal: ${v.journal}, first reading: ${v.read_ms} ms, last update: ${v.last_ms} ms`).join('\n');
+    setTimeout(show, 1000);
+  };
+  $('input', r).onchange = e => { set({ index: e.target.checked }); call('index_on', { on: S.index }).catch(() => {}); };
+  setTimeout(show);
 }
 const dark = matchMedia('(prefers-color-scheme: dark)');
 export function theme() { document.documentElement.dataset.theme = S.theme === 'auto' ? (dark.matches ? 'dark' : 'light') : S.theme; document.documentElement.dataset.color = COLORS.includes(S.color) ? S.color : 'blue'; }

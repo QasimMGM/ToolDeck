@@ -1,12 +1,17 @@
 //! ToolDeck file engine: everything that touches the disk lives here, with no UI in it.
 //! The desktop program and the tests both talk to it through `Engine::call`.
 
+pub mod content;
 pub mod err;
+pub mod find;
 pub mod fsutil;
+pub mod index;
 pub mod jobs;
 pub mod list;
 pub mod office;
 pub mod places;
+pub mod query;
+pub mod scan;
 pub mod serve;
 pub mod settings;
 pub mod sizes;
@@ -24,10 +29,15 @@ pub struct Engine {
     pub config_dir: PathBuf,
     pub sizes: Arc<sizes::Sizes>,
     pub office: office::Office,
+    pub index: Arc<index::Index>,
+    pub finds: find::Finds,
 }
 
 fn s<'a>(a: &'a Value, k: &str) -> Res<&'a str> {
     a.get(k).and_then(|v| v.as_str()).ok_or_else(|| Fail::new("args", k))
+}
+fn num(a: &Value, k: &str) -> u64 {
+    a.get(k).and_then(|v| v.as_u64()).unwrap_or(0)
 }
 fn paths(a: &Value, k: &str) -> Res<Vec<PathBuf>> {
     let v = a.get(k).and_then(|v| v.as_array()).ok_or_else(|| Fail::new("args", k))?;
@@ -39,8 +49,10 @@ impl Engine {
         #[cfg(windows)]
         win::quiet_drives();
         let sizes = sizes::Sizes::new();
-        let cache = if cfg!(feature = "faketrash") { None } else { dirs::cache_dir() }.map_or_else(|| config_dir.join("preview"), |d| d.join("ToolDeck").join("preview"));
-        Engine { jobs: jobs::Jobs::new(sizes.clone()), config_dir, sizes, office: office::Office::new(cache) }
+        let cache = if cfg!(feature = "faketrash") { None } else { dirs::cache_dir() }.map_or_else(|| config_dir.clone(), |d| d.join("ToolDeck"));
+        let index = index::Index::new(cache.join("index"));
+        let finds = find::Finds::new(index.clone());
+        Engine { jobs: jobs::Jobs::new(sizes.clone(), index.clone()), config_dir, sizes, office: office::Office::new(cache.join("preview")), index, finds }
     }
 
     /// One door for all commands. Returns JSON text.
@@ -82,6 +94,21 @@ impl Engine {
             }
             "sizes_get" => self.sizes.get(a.get("owner").and_then(|v| v.as_u64()).unwrap_or(0)),
             "office_pdf" => json!(self.office.pdf(Path::new(s(a, "path")?))?.to_string_lossy()),
+            "find_start" => {
+                let b = |k: &str| a.get(k).and_then(|v| v.as_bool()).unwrap_or(false);
+                self.finds.start(find::Ask { owner: num(a, "owner"), root: s(a, "root")?.into(), q: s(a, "q")?.into(), inside: b("inside"), hidden: b("hidden") })
+            }
+            "find_poll" => self.finds.poll(num(a, "owner"), num(a, "from") as usize, num(a, "pdf") as usize),
+            "find_stop" => {
+                self.finds.stop(num(a, "owner"));
+                Value::Null
+            }
+            "index_on" => {
+                self.index.switch(a.get("on").and_then(|v| v.as_bool()).unwrap_or(false), paths(a, "roots").ok());
+                Value::Null
+            }
+            "index_status" => self.index.status(),
+            "still" => json!(paths(a, "paths")?.iter().map(|p| fsutil::exists(p)).collect::<Vec<_>>()),
             "undo_info" => self.jobs.undo_info(),
             "settings_load" => settings::load(&self.config_dir),
             "settings_save" => {

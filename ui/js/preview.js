@@ -1,12 +1,12 @@
 import { t, errText } from './i18n.js';
-import { $, esc, el, ic, bytes, when, typeText, kindOf, extOf, nm, webImage, webVideo, webAudio, isText, isOffice, folderSvg, fileSvg, clock, ltr, backIcon, fwdIcon } from './util.js';
+import { $, base, esc, el, ic, bytes, when, typeText, kindOf, extOf, nm, webImage, webVideo, webAudio, isText, isOffice, folderSvg, fileSvg, clock, ltr, backIcon, fwdIcon } from './util.js';
 import { movable } from './ui.js';
 import { call, fileUrl, thumbUrl } from './platform.js';
 import { Sizes, sizeText } from './sizes.js';
 import { font } from './fonts.js';
 
 let pdfjs;
-async function pdfLib() {
+export async function pdfLib() {
   if (!pdfjs) {
     pdfjs = await import('../vendor/pdfjs/pdf.min.mjs');
     pdfjs.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdfjs/pdf.worker.min.mjs', import.meta.url).href;
@@ -131,7 +131,7 @@ export class Panel {
   constructor() { this.el = el('<aside class="pvw"></aside>'); this.key = ''; this.clean = () => {}; }
   drop() { this.clean(); this.clean = () => {}; this.key = ''; this.dir = false; }
   update(pane, force) {
-    const v = pane.path ? pane.selected() : [];
+    const v = pane.listed ? pane.selected() : [];
     const key = v.length === 1 ? pane.path + '|' + v[0].n + '|' + v[0].m + v[0].s : 'n' + v.length + (v.length ? v.reduce((a, i) => a + i.s, 0) : '');
     if (key === this.key && !force) return;
     this.drop(); this.key = key;
@@ -141,7 +141,7 @@ export class Panel {
       return;
     }
     const it = v[0], path = pane.paths()[0]; this.dir = !!(it.f & 1);
-    this.el.innerHTML = `<div class="pbox"></div><div class="pn">${nm(it.n, '')}</div><dl></dl>${it.f & 1 ? '' : `<div class="ph">${esc(t('spaceHint'))}</div>`}`;
+    this.el.innerHTML = `<div class="pbox"></div><div class="pn">${nm(base(it.n), '')}</div><dl></dl>${it.f & 1 ? '' : `<div class="ph">${esc(t('spaceHint'))}</div>`}`;
     const dl = $('dl', this.el), rows = {}, add = (k, x) => { if (rows[k]) rows[k].innerHTML = x; else { const r = el(`<div><dt>${esc(t(k))}</dt><dd>${x}</dd></div>`); rows[k] = r.lastChild; dl.append(r); } };
     add('type', esc(typeText(it))); if (!(it.f & 1)) add('size', bytes(it.s)); add('date', esc(when(it.m, true)));
     this.clean = show($('.pbox', this.el), path, it, { info: (k, x) => { if (this.key === key) add(k, esc(x)); } });
@@ -172,7 +172,7 @@ export class Look {
   draw() {
     this.clean();
     const p = this.pane, it = (this.it = p.vis[p.focus]); if (!it) return this.close();
-    $('.lt', this.el).innerHTML = nm(it.n, '');
+    $('.lt', this.el).innerHTML = nm(base(it.n), '');
     const li = $('.li', this.el); li.innerHTML = it.f & 1 ? esc(t('folder')) : bytes(it.s); const more = {};
     const b = $('.lb', this.el); b.className = 'lb'; b.innerHTML = '';
     this.clean = show(b, p.paths()[0], it, { big: true, info: (k, x) => { if (!more[k]) li.append(' · ', (more[k] = el('<span></span>'))); more[k].textContent = (/^(pages|filesN|dirsN)$/.test(k) ? t(k) + ' ' : '') + x; } });

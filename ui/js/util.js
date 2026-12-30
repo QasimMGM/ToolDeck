@@ -6,8 +6,9 @@ export function el(html) { const d = document.createElement('template'); d.inner
 
 // ---- paths
 export const sepOf = p => (p.includes('/') && !p.includes('\\') ? '/' : '\\');
-export const join = (d, n) => d.replace(/[\\/]$/, '') + sepOf(d) + n;
+export const join = (d, n) => !d ? n : d.replace(/[\\/]$/, '') + sepOf(d) + n;
 const rootOf = p => (/^[A-Za-z]:[\\/]?/.exec(p) || /^\\\\[^\\]+\\[^\\]+\\?/.exec(p) || /^\//.exec(p) || [''])[0];
+export const dirOf = n => n.slice(0, Math.max(0, n.lastIndexOf('\\'), n.lastIndexOf('/')));
 export const isRoot = p => p === rootOf(p) || p + '\\' === rootOf(p);
 export function parent(p) {
   if (!p || isRoot(p)) return '';
@@ -30,7 +31,8 @@ export function cleanPath(s) {
 }
 
 // ---- names
-export const extOf = n => { const i = n.lastIndexOf('.'); return i > 0 ? n.slice(i + 1).toLowerCase() : ''; };
+const last = n => n.slice(Math.max(n.lastIndexOf('\\'), n.lastIndexOf('/')) + 1);
+export const extOf = n => { n = last(n); const i = n.lastIndexOf('.'); return i > 0 ? n.slice(i + 1).toLowerCase() : ''; };
 const AR = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
 export const nameDir = n => { const m = /[A-Za-z\u00C0-\u024F\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/.exec(n); return m && AR.test(m[0]) ? 'rtl' : 'ltr'; };
 /** Arabic names that end with a number and an extension: keeps `001.jpg` in one piece. */

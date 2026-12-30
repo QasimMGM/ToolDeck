@@ -156,17 +156,19 @@ pub struct Jobs {
     undo: Mutex<Vec<Undo>>,
     redo: Mutex<Vec<Undo>>,
     sizes: Arc<crate::sizes::Sizes>,
+    index: Arc<crate::index::Index>,
     next: AtomicU64,
     queue: Queue,
 }
 
 impl Jobs {
-    pub fn new(sizes: Arc<crate::sizes::Sizes>) -> Arc<Self> {
+    pub fn new(sizes: Arc<crate::sizes::Sizes>, index: Arc<crate::index::Index>) -> Arc<Self> {
         let j = Arc::new(Jobs {
             all: Mutex::new(vec![]),
             undo: Mutex::new(vec![]),
             redo: Mutex::new(vec![]),
             sizes,
+            index,
             next: AtomicU64::new(1),
             queue: Queue::default(),
         });
@@ -245,11 +247,24 @@ impl Jobs {
 
     pub fn push_undo(&self, u: Undo) {
         self.sizes.stale();
+        self.touched(&u.acts, &[]);
         if !u.acts.is_empty() {
             // Something new happened, so what was undone before can not be done again.
             self.redo.lock().unwrap().clear();
             Self::keep(&self.undo, u);
         }
+    }
+    /// Tells the search index where something changed.
+    fn touched(&self, acts: &[Act], src: &[PathBuf]) {
+        let mut v: Vec<&Path> = src.iter().map(|p| p.as_path()).collect();
+        for a in acts {
+            match a {
+                Act::Moved(x, y) => v.extend([x.as_path(), y]),
+                Act::Created(p) | Act::RemovedDir(p) | Act::BackDir(p) | Act::Trashed(p) => v.push(p),
+            }
+        }
+        let dirs: Vec<PathBuf> = v.iter().filter_map(|p| p.parent()).map(Path::to_path_buf).collect();
+        self.index.touched(&dirs);
     }
     fn keep(list: &Mutex<Vec<Undo>>, u: Undo) {
         if u.acts.is_empty() {
@@ -342,10 +357,14 @@ impl Jobs {
         keep_awake(false);
         let acts = std::mem::take(&mut r.acts);
         match job.undo.as_ref().map(|u| u.label.clone()) {
-            None => self.push_undo(Undo { label: job.op.clone(), acts }),
+            None => {
+                self.touched(&[], &job.src);
+                self.push_undo(Undo { label: job.op.clone(), acts })
+            }
             // What an undo did is itself a list that can be undone: that is the redo, and the reverse.
             Some(label) => {
                 self.sizes.stale();
+                self.touched(&acts, &[]);
                 Self::keep(if job.op == "undo" { &self.redo } else { &self.undo }, Undo { label, acts });
             }
         }

@@ -38,7 +38,7 @@ const S = {
   notReadyD: ['غير جاهز', 'Not ready'],
   // toolbar
   back: ['رجوع', 'Back'], forward: ['تقدم', 'Forward'], up: ['المجلد الأعلى', 'Up one folder'], refresh: ['تحديث', 'Refresh'],
-  address: ['كتابة المسار', 'Type a path'], filter: ['تصفية هذا المجلد', 'Filter this folder'], clear: ['مسح', 'Clear'],
+  address: ['كتابة المسار', 'Type a path'], filter: ['بحث', 'Search'], clear: ['مسح', 'Clear'],
   viewBtn: ['عرض', 'View'], v_details: ['تفاصيل', 'Details'], v_icons: ['أيقونات', 'Icons'], v_thumbs: ['صور مصغرة', 'Thumbnails'],
   sortBy: ['ترتيب حسب', 'Sort by'], groupBy: ['تجميع حسب', 'Group by'], asc: ['تصاعدي', 'Ascending'], desc: ['تنازلي', 'Descending'],
   none: ['بدون', 'None'], name: ['الاسم', 'Name'], size: ['الحجم', 'Size'], type: ['النوع', 'Type'], date: ['التعديل', 'Modified'],
@@ -46,7 +46,9 @@ const S = {
   // counts
   items: ['{0} عنصر', '{0} items'], oneItem: ['عنصر واحد', '1 item'], twoItems: ['عنصران', '2 items'], fewItems: ['{0} عناصر', '{0} items'],
   selN: ['المحدد: {0}', '{0} selected'], filtered: ['{0} من {1}', '{0} of {1}'],
-  empty: ['المجلد فارغ', 'This folder is empty'], noMatch: ['لا نتائج لهذه التصفية', 'Nothing matches this filter'], loading: ['جارٍ الفتح…', 'Opening…'],
+  empty: ['المجلد فارغ', 'This folder is empty'], noMatch: ['لا توجد نتائج', 'Nothing found'], searching: ['جارٍ البحث…', 'Searching…'], pressEnter: ['اضغط Enter للبحث داخل الملفات', 'Press Enter to search inside the files'],
+  sc_here: ['المجلد الحالي', 'Current folder'], sc_sub: ['المجلدات الفرعية', 'Subfolders'], sc_text: ['محتويات الملفات', 'File contents'], sc_all: ['كل الأقراص', 'All drives'], scope: ['مكان البحث', 'Where to search'],
+  where: ['المجلد', 'Folder'], results: ['النتائج: {0}', 'Results: {0}'], firstN: ['يظهر أول {0}', 'the first {0} are shown'], openPlace: ['فتح مكان الملف', 'Open its folder'], loading: ['جارٍ الفتح…', 'Opening…'],
   // actions
   open: ['فتح', 'Open'], openTab: ['فتح في تبويب جديد', 'Open in new tab'], openOther: ['فتح في النافذة الأخرى', 'Open in the other pane'],
   openWith: ['فتح باستخدام…', 'Open with…'], look: ['معاينة سريعة', 'Quick look'], cut: ['قص', 'Cut'], copy: ['نسخ', 'Copy'], paste: ['لصق', 'Paste'],
@@ -72,7 +74,7 @@ const S = {
   // jobs
   j_copy: ['نسخ {0} إلى {1}', 'Copying {0} to {1}'], j_move: ['نقل {0} إلى {1}', 'Moving {0} to {1}'], j_trash: ['حذف {0} إلى السلة', 'Sending {0} to the Recycle Bin'],
   j_delete: ['حذف {0} نهائياً', 'Permanently deleting {0}'], j_undo: ['تراجع', 'Undoing'], j_redo: ['إعادة', 'Redoing'], queued: ['في الانتظار', 'Waiting'], paused: ['متوقف مؤقتاً', 'Paused'],
-  waiting: ['بانتظار إجابتك', 'Waiting for your answer'], filterS: ['تصفية', 'Filter'],
+  waiting: ['بانتظار إجابتك', 'Waiting for your answer'], filterS: ['بحث', 'Search'],
   counting: ['جارٍ الحساب…', 'Counting…'], pause: ['إيقاف مؤقت', 'Pause'], resume: ['استئناف', 'Resume'], cancel: ['إلغاء', 'Cancel'],
   left: ['بقي {0}', '{0} left'], sec: ['{0} ث', '{0} s'], minU: ['{0} د', '{0} min'], hourU: ['{0} س', '{0} h'],
   doneFail: ['انتهت العملية وتعذر {0}', 'Finished, but {0} failed'], cancelled: ['أُلغيت العملية', 'Cancelled'],
@@ -101,6 +103,7 @@ const S = {
   general: ['عام', 'General'], keys: ['الاختصارات', 'Shortcuts'], about: ['حول', 'About'], lang: ['اللغة', 'Language'], theme: ['المظهر', 'Theme'], color: ['اللون', 'Colour'], blue: ['أزرق', 'Blue'], violet: ['بنفسجي', 'Violet'], copper: ['نحاسي', 'Copper'], graphite: ['رمادي داكن', 'Graphite'], light: ['فاتح', 'Light'], dark: ['داكن', 'Dark'], auto: ['حسب ويندوز', 'Same as Windows'],
   atStart: ['عند فتح البرنامج', 'When the program opens'], lastTabs: ['آخر التبويبات', 'The last tabs'], showExt: ['إظهار امتداد الملفات', 'Show file extensions'], askTrash: ['السؤال قبل الحذف إلى السلة', 'Ask before moving to the Recycle Bin'], foldersFirst: ['المجلدات أولاً', 'Folders first'], dirSize: ['حساب أحجام المجلدات في عمود الحجم', 'Show folder sizes in the Size column'],
   q_trash: ['حذف {0} إلى السلة؟', 'Move {0} to the Recycle Bin?'], pressKey: ['اضغط الاختصار الجديد', 'Press the new shortcut'], keyUsed: ['مستخدم في: {0}', 'Used by: {0}'], resetKeys: ['استعادة الاختصارات الأصلية', 'Restore the original shortcuts'], keyHint: ['اضغط على أي اختصار لتغييره، وEsc للإلغاء.', 'Click a shortcut to change it. Esc cancels.'],
+  index: ['البحث السريع', 'Fast search'], indexT: ['يحفظ أسماء الملفات على هذا الكمبيوتر لتظهر النتائج فوراً', 'Keeps the names of files on this computer, so results appear at once'], ixReady: ['{0} جاهز، {1} ملف', '{0} ready, {1} files'], ixRead: ['{0} يُقرأ لأول مرة، {1} ملف حتى الآن', '{0} is being read for the first time, {1} files so far'],
   version: ['الإصدار {0}', 'Version {0}'], aboutT: ['مجموعة أدوات للملفات والنظام', 'A set of tools for files and the system'], openSrc: ['مكونات مفتوحة المصدر', 'Open source parts'],
   saveFail: ['تعذر حفظ الإعدادات', 'The settings could not be saved'], copied: ['تم النسخ', 'Copied'],
 };

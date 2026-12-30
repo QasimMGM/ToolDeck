@@ -1,7 +1,7 @@
 import { call } from './platform.js';
 import { debounce } from './util.js';
 export const DEF = {
-  lang: 'ar', theme: 'auto', start: 'pc', view: 'details', sort: 'name', desc: false, group: 'none', hidden: false, ext: false, foldersFirst: true, askTrash: true, dirSize: true, index: true, color: 'blue', v: 2,
+  lang: 'ar', theme: 'auto', start: 'pc', view: 'details', sort: 'name', desc: false, group: 'none', hidden: false, ext: false, foldersFirst: true, askTrash: true, dirSize: true, index: true, favs: [], colors: {}, colorExp: false, color: 'blue', v: 2,
   preview: true, side: 200, pw: 260, cols: { s: 100, t: 120, d: 170 }, keys: {}, tabs: [], win: null,
 };
 export let S = structuredClone(DEF);

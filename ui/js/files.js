@@ -1,11 +1,12 @@
 import { t, count, countOf, errText, rtl } from './i18n.js';
-import { $, $$, esc, el, ic, join, parent, base, crumbs, samePath, inside, bytes, nm, ltr, clamp } from './util.js';
+import { $, $$, esc, el, ic, folderSvg, join, parent, base, crumbs, samePath, inside, bytes, nm, ltr, clamp } from './util.js';
 import { call, shell, win } from './platform.js';
 import { S, save, set } from './store.js';
 import { shown } from './keys.js';
 import { Pane } from './pane.js';
 import { Panel, Look } from './preview.js';
 import * as jobs from './jobs.js';
+import { COLORS, colorOf, setColor, follow, isFav, addFavs, dropFav, upFav } from './marks.js';
 import { menu, menuAt, dialog, toast, modal } from './ui.js';
 
 export const tabs = [];
@@ -30,7 +31,7 @@ const host = {
   sort(k) { set(S.sort === k ? { desc: !S.desc } : { sort: k, desc: k === 'size' || k === 'date' }); rebuild(); },
   viewMenu: b => menuAt(viewList(), b), menuAt,
   restyle: () => widths(),
-  after: () => { refreshOthers(); undoState(); },
+  after: () => { drawSide(); refreshOthers(); undoState(); },
   slow: p => p.startsWith('\\\\') || /network|optical/.test(drives.find(d => inside(p, d.path))?.kind || ''),
   error: (f, n) => toast((n ? '\u2068' + n + '\u2069: ' : '') + errText(f)),
   async pcData(fresh) { if (fresh) await loadPlaces(); return true; },
@@ -66,20 +67,22 @@ const used = d => (d.total ? Math.round((1 - d.free / d.total) * 100) : 0);
 let sideHtml = '';
 function drawSide() {
   const row = (path, icon, text, extra = '') => `<button class="sr" data-path="${esc(path)}" ${path ? 'data-drop="dir"' : ''}>${ic(icon, 18)}<span class="st">${text}</span>${extra}</button>`;
-  const h = row('', 'pc', esc(t('pc'))) + `<h2>${esc(t('quick'))}</h2>` + places.map(p => row(p.path, p.key, esc(t(p.key)))).join('') + `<h2>${esc(t('drives'))}</h2>` +
+  const fav = p => `<button class="sr" data-path="${esc(p)}" data-fav="1" data-drop="dir" data-tip="${esc(p)}">${folderSvg(18, colorOf(p))}<span class="st">${nm(base(p), '')}</span></button>`;
+  const h = row('', 'pc', esc(t('pc'))) + `<div class="favs">${S.favs.length ? `<h2>${esc(t('favs'))}</h2>` : ''}${S.favs.map(fav).join('')}<div class="favz" data-drop="fav">${esc(t('favDrop'))}</div></div>` + `<h2>${esc(t('quick'))}</h2>` + places.map(p => row(p.path, p.key, esc(t(p.key)))).join('') + `<h2>${esc(t('drives'))}</h2>` +
     drives.map(d => row(d.path, driveIcon(d), esc(driveName(d)), d.total ? `<span class="sd"><i style="width:${used(d)}%" class="${used(d) > 90 ? 'full' : ''}"></i></span><small>${t('freeOf', bytes(d.free), bytes(d.total))}</small>` : '')).join('');
   if (h === sideHtml) return;
   sideHtml = h; side.innerHTML = h;
   for (const b of $$('.sr', side)) {
     b.onclick = () => { pane().nav(b.dataset.path); pane().list.focus(); };
     b.onauxclick = e => { if (e.button === 1) add(b.dataset.path); };
-    b.oncontextmenu = e => placeMenu(e, b.dataset.path, b.onclick);
+    b.oncontextmenu = e => placeMenu(e, b.dataset.path, b.onclick, b.dataset.fav);
   }
   markSide();
 }
-function placeMenu(e, path, open) {
+const redraw = () => { drawSide(); everyPane().forEach(p => p.listed && p.build()); panel.drop(); update(true); };
+function placeMenu(e, path, open, fav) {
   e.preventDefault(); e.stopPropagation();
-  menu([{ t: t('open'), on: open }, { t: t('openTab'), i: 'plus', on: () => add(path) }, cur.split && { t: t('openOther'), i: 'split', on: () => other().nav(path) }, path && '-', path && { t: t('props'), i: 'settings', on: () => sh('properties', [path]) }], e.clientX, e.clientY);
+  menu([{ t: t('open'), on: open }, { t: t('openTab'), i: 'plus', on: () => add(path) }, cur.split && { t: t('openOther'), i: 'split', on: () => other().nav(path) }, fav && '-', fav && S.favs.indexOf(path) > 0 && { t: t('favUp'), i: 'up', on: () => { upFav(path); drawSide(); } }, fav && { t: t('favDel'), i: 'star', on: () => { dropFav(path); drawSide(); } }, path && '-', path && { t: t('props'), i: 'settings', on: () => sh('properties', [path]) }], e.clientX, e.clientY);
 }
 function markSide() { if (cur) for (const b of $$('.sr', side)) b.classList.toggle('on', pane().path ? !!b.dataset.path && samePath(b.dataset.path, pane().path) : !b.dataset.path); }
 
@@ -267,6 +270,7 @@ function toOther(op) { const o = other(); if (o?.path) jobs.start(op, pane().pat
 function refreshOthers() { visible().forEach(p => p !== pane() && p.listed && p.load(false)); }
 
 async function finished(j) {
+  if (j.moved.length) { follow(j.moved); drawSide(); }
   undoState(); if (panel.dir) panel.drop();
   await Promise.all(visible().map(p => (p.listed && !p.renaming ? p.load(false) : null)));
   const back = j.op === 'undo' || j.op === 'redo';
@@ -317,7 +321,7 @@ function itemMenu(p, e, i) {
     return menu([{ t: t('viewBtn'), i: S.view, sub: viewList() }, { t: t('refresh'), i: 'refresh', k: shown('refresh'), on: () => run('refresh') }, '-', { t: t('paste'), i: 'pasteI', k: shown('paste'), on: () => paste(p.path) }, { t: t('mkdir'), i: 'plus', k: shown('mkdir'), on: newFolder }, { t: t('undo'), i: 'undo', k: shown('undo'), off: !undos.n, on: () => jobs.undo() }, { t: t('redo'), i: 'redo', k: shown('redo'), off: !undos.redo, on: () => jobs.redo() }, '-', { t: t('copyPath'), i: 'link', k: shown('copyPath'), on: copyPath }, { t: t('reveal'), i: 'files', on: () => call('reveal', { path: p.path }).catch(f => host.error(f)) }, { t: t('props'), i: 'settings', on: () => sh('properties', [p.path]) }, win([p.path])], x, y);
   }
   if (!p.sel.has(p.vis[i].n)) p.pick(i); else { p.focus = i; p.paint(); }
-  const v = p.paths(), one = v.length === 1, it = p.vis[i], dir = one && it.f & 1, o = other();
+  const v = p.paths(), one = v.length === 1, it = p.vis[i], dir = one && it.f & 1, o = other(), dirs = p.selected().every(i => (i.f & 9) === 1), faved = v.every(isFav);
   menu([
     one && { t: t('open'), i: dir ? 'files' : 'file', k: 'Enter', on: () => openItem(p, it) },
     p.res && one && { t: t('openPlace'), i: 'files', on: () => p.nav(parent(v[0]), { select: [base(v[0])] }) },
@@ -326,8 +330,16 @@ function itemMenu(p, e, i) {
     { t: t('cut'), i: 'cutI', k: shown('cut'), on: () => clip(true) }, { t: t('copy'), i: 'copyI', k: shown('copy'), on: () => clip(false) }, dir && { t: t('paste'), i: 'pasteI', on: () => paste(v[0]) },
     o?.path && '-', o?.path && { t: t('toOther'), i: 'split', k: shown('toOther'), on: () => toOther('copy') }, o?.path && { t: t('moveOther'), k: shown('moveOther'), on: () => toOther('move') }, '-',
     one && { t: t('rename'), i: 'edit', k: shown('rename'), on: () => p.rename() }, { t: t('del'), i: 'trash', k: shown('del'), on: () => remove(false) }, { t: t('delForever'), k: shown('delForever'), on: () => remove(true) }, '-',
+    dirs && { t: t(faved ? 'favDel' : 'favAdd'), i: 'star', on: () => { if (faved) v.forEach(dropFav); else addFavs(v); drawSide(); } },
+    S.favs.length && { t: t('sendTo'), i: 'send', sub: [...S.favs.map(p => ({ svg: folderSvg(17, colorOf(p)), html: nm(base(p), ''), t: base(p), on: k => sendTo(p, v, k?.shiftKey) })), '-', { note: t('sendHint') }] },
+    dirs && '-', dirs && { note: t('folderColor') }, dirs && { colors: COLORS, sel: v.every(p => colorOf(p) === colorOf(v[0])) ? colorOf(v[0]) || 'yellow' : '', on: c => { setColor(v, c, host.error); redraw(); } }, '-',
     { t: t('copyPath'), i: 'link', k: shown('copyPath'), on: copyPath }, one && { t: t('props'), i: 'settings', k: shown('props'), on: () => sh('properties', v) }, win(v),
   ], x, y);
+}
+
+function sendTo(dir, src, move) {
+  const v = src.filter(s => !inside(dir, s) && !samePath(parent(s), dir));
+  if (v.length) jobs.start(move ? 'move' : 'copy', v, dir); else if (src.some(s => inside(dir, s))) toast(t('e_inside'));
 }
 
 // ---- mouse: select, frame, drag
@@ -398,6 +410,7 @@ const drive = p => (crumbs(p)[0]?.path || '').toLowerCase();
 /** What dropping `src` at this point would do, or null. */
 function target(x, y, src, k) {
   const e = document.elementFromPoint(x, y)?.closest('[data-drop]'); if (!e) return null;
+  if (e.dataset.drop === 'fav') return { fav: true, mark: e };
   let dir, mark = e, tab;
   if (e.dataset.drop === 'dir') dir = e.dataset.path;
   else if (e.dataset.drop === 'tab') { tab = tabs[+e.dataset.t]; dir = tab?.panes[tab.active].path; } else { const p = visible().find(q => q.list === e); dir = p?.res ? '' : p?.path; mark = p?.el; }
@@ -414,16 +427,17 @@ function scrollNear(x, y) { const l = document.elementFromPoint(x, y)?.closest('
 
 function dragging(p, src) {
   const g = el(`<div class="ghost"><b>${src.length === 1 ? nm(base(src[0]), '') : esc(count(src.length))}</b><span class="gt"></span></div>`); document.body.append(g);
-  document.body.classList.add('drg');
+  const dirs = p.selected().filter(i => (i.f & 9) === 1).map(i => join(p.path, i.n)).filter(x => !isFav(x));
+  document.body.classList.add('drg'); if (dirs.length) document.body.classList.add('drgd');
   let last, now, out = false, h;
   const lay = () => {
     now = target(last.x, last.y, src, last);
-    light(now?.dir ? now.mark : null); hover(now?.tab);
+    light(now?.dir || now?.fav ? now.mark : null); hover(now?.tab);
     g.style.transform = `translate(${rtl() ? last.x - g.offsetWidth - 10 : last.x + 14}px,${last.y + 14}px)`;
-    $('.gt', g).textContent = now?.dir ? t(now.op + 'Here', '\u2068' + base(now.dir) + '\u2069') : '';
+    $('.gt', g).textContent = now?.fav ? t('favAdd') : now?.dir ? t(now.op + 'Here', '\u2068' + base(now.dir) + '\u2069') : '';
   };
   const auto = () => { if (last) scrollNear(last.x, last.y); h = requestAnimationFrame(auto); }; auto();
-  const done = () => { cancelAnimationFrame(h); g.remove(); light(null); hover(null); document.body.classList.remove('drg'); };
+  const done = () => { cancelAnimationFrame(h); g.remove(); light(null); hover(null); document.body.classList.remove('drg', 'drgd'); };
   return {
     move(m) {
       if (out) return;
@@ -437,7 +451,7 @@ function dragging(p, src) {
       lay();
     },
     key(k) { if (last && !out && /Control|Shift/.test(k.key)) { last.ctrl = k.ctrlKey; last.shift = k.shiftKey; lay(); } },
-    end() { if (out) return; done(); if (now?.dir) jobs.start(now.op, src, now.dir); },
+    end() { if (out) return; done(); if (now?.fav) { addFavs(dirs); drawSide(); } else if (now?.dir) jobs.start(now.op, src, now.dir); },
     cancel() { if (!out) done(); },
   };
 }

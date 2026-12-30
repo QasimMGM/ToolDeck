@@ -4,6 +4,7 @@
 pub mod content;
 pub mod err;
 pub mod find;
+pub mod foldericon;
 pub mod fsutil;
 pub mod index;
 pub mod jobs;
@@ -31,6 +32,7 @@ pub struct Engine {
     pub office: office::Office,
     pub index: Arc<index::Index>,
     pub finds: find::Finds,
+    pub icons: PathBuf,
 }
 
 fn s<'a>(a: &'a Value, k: &str) -> Res<&'a str> {
@@ -52,7 +54,7 @@ impl Engine {
         let cache = if cfg!(feature = "faketrash") { None } else { dirs::cache_dir() }.map_or_else(|| config_dir.clone(), |d| d.join("ToolDeck"));
         let index = index::Index::new(cache.join("index"));
         let finds = find::Finds::new(index.clone());
-        Engine { jobs: jobs::Jobs::new(sizes.clone(), index.clone()), config_dir, sizes, office: office::Office::new(cache.join("preview")), index, finds }
+        Engine { jobs: jobs::Jobs::new(sizes.clone(), index.clone()), config_dir, sizes, office: office::Office::new(cache.join("preview")), index, finds, icons: if cfg!(feature = "faketrash") { cache.join("ToolDeck") } else { cache }.join("folders") }
     }
 
     /// One door for all commands. Returns JSON text.
@@ -106,6 +108,12 @@ impl Engine {
             "index_on" => {
                 self.index.switch(a.get("on").and_then(|v| v.as_bool()).unwrap_or(false), paths(a, "roots").ok());
                 Value::Null
+            }
+            "folder_icons" => {
+                let dir = self.icons.clone();
+                let v = a.get("list").and_then(|v| v.as_array()).ok_or_else(|| Fail::new("args", "list"))?;
+                let bad: Vec<Fail> = v.iter().filter_map(|x| foldericon::set(Path::new(x["path"].as_str()?), x["color"].as_str(), &dir).err()).collect();
+                json!(bad)
             }
             "index_status" => self.index.status(),
             "still" => json!(paths(a, "paths")?.iter().map(|p| fsutil::exists(p)).collect::<Vec<_>>()),

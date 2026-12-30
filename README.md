@@ -2,7 +2,7 @@
 
 A set of tools for files and the system on Windows, in one program with one interface. Arabic and English.
 
-**Version 0.2.0** contains the file manager. The other tools are shown in the program as "Soon".
+**Version 0.2.1** contains the file manager. The other tools are shown in the program as "Soon".
 
 ## File manager
 
@@ -10,6 +10,7 @@ A set of tools for files and the system on Windows, in one program with one inte
 - Details with folder sizes, icons and thumbnails; sorting, grouping, hidden files, and one search box
 - Search in the open folder, below it, or inside the files (text, Word, Excel, PowerPoint, PDF); from This PC in all drives
 - The names on the fixed drives are kept in an index that follows the NTFS change journal, without administrator rights and without a service
+- Favourite folders, sending files to them, and folder colours (also in File Explorer when wanted)
 - Own copy engine: queue, progress, pause, cancel, name conflicts, errors, undo and redo
 - Copy, cut, paste and drag work with File Explorer in both directions
 - Preview panel and quick look (Space) for pictures, PDF, Office files (through the installed Office), video, sound, text and fonts

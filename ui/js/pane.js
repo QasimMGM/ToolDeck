@@ -4,6 +4,7 @@ import { call, thumbUrl, iconUrl, fileUrl } from './platform.js';
 import { S, save } from './store.js';
 import { shown } from './keys.js';
 import { Sizes, sizeText } from './sizes.js';
+import { colorOf, follow } from './marks.js';
 import { Match } from './match.js';
 import { pdfHas } from './pdftext.js';
 
@@ -359,7 +360,7 @@ export class Pane {
   }
   shownName(it) { const x = extOf(it.n), n = this.res ? base(it.n) : it.n; return !S.ext && x && !(it.f & 1) ? n.slice(0, -x.length - 1) : n; }
   icon(it, px) {
-    if (it.f & 1) return `<span class="fi">${folderSvg(px)}</span>`;
+    if (it.f & 1) return `<span class="fi">${folderSvg(px, colorOf(join(this.path, it.n)))}</span>`;
     const p = join(this.path, it.n), own = /^(exe|lnk|ico|url|scr|cur)$/.test(extOf(it.n));
     const src = own ? iconUrl(p, 1, it.m) : iconUrl('x.' + (extOf(it.n) || 'none'));
     return `<span class="fi" style="width:${px}px;height:${px}px"><img draggable="false" src="${esc(src)}" width="${px}" height="${px}" alt=""></span>`;
@@ -470,7 +471,7 @@ export class Pane {
       let v = inp.value.trim();
       if (v && hid && !v.toLowerCase().endsWith(hid.toLowerCase())) v += hid;
       if (ok && v && v !== old) {
-        try { await call('rename', { path: full, name: v }); this.renaming = false;
+        try { await call('rename', { path: full, name: v }).then(to => it.f & 1 && follow([[full, to]])); this.renaming = false;
           if (this.res) { this.sel.clear(); it.n = it.n.slice(0, it.n.length - old.length) + v; this.build(); this.selectNames([it.n]); this.host.after(); this.list.focus(); return; }
           await this.load(false); this.selectNames([v]); this.host.after(); this.list.focus(); return; } catch (f) { this.host.error(f, old); }
       }

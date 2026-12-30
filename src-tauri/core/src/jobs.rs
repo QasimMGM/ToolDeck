@@ -67,6 +67,8 @@ struct State {
     /// Deleted for good, because there was no Recycle Bin for them.
     gone: u64,
     made: Vec<String>,
+    /// From and to, so that colours and favourites can follow a folder.
+    moved: Vec<(String, String)>,
 }
 
 pub struct Job {
@@ -229,6 +231,7 @@ impl Jobs {
                 skipped: 0,
                 gone: 0,
                 made: vec![],
+                moved: vec![],
             }),
             cv: Condvar::new(),
             paused: AtomicBool::new(false),
@@ -337,7 +340,7 @@ impl Jobs {
                     "dst": j.dst.as_ref().map(|p| p.to_string_lossy().into_owned()),
                     "total_b": s.total_b, "total_n": s.total_n, "done_b": s.done_b, "done_n": s.done_n, "cur": s.cur,
                     "ask": s.ask, "fails": s.fails.iter().take(100).collect::<Vec<_>>(), "fail_n": s.fails.len(),
-                    "skipped": s.skipped, "gone": s.gone, "made": s.made, "src": j.src.iter().take(1000).map(|p| p.to_string_lossy()).collect::<Vec<_>>() })
+                    "skipped": s.skipped, "gone": s.gone, "made": s.made, "moved": s.moved, "src": j.src.iter().take(1000).map(|p| p.to_string_lossy()).collect::<Vec<_>>() })
             })
             .collect::<Vec<_>>())
     }
@@ -356,6 +359,8 @@ impl Jobs {
         };
         keep_awake(false);
         let acts = std::mem::take(&mut r.acts);
+        let moved = |a: &Act| if let Act::Moved(x, y) = a { is_real_dir(y).then(|| (x.to_string_lossy().into(), y.to_string_lossy().into())) } else { None };
+        job.st.lock().unwrap().moved = acts.iter().filter_map(moved).take(1000).collect();
         match job.undo.as_ref().map(|u| u.label.clone()) {
             None => {
                 self.touched(&[], &job.src);

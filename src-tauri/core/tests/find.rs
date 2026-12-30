@@ -175,3 +175,15 @@ fn stop_and_replace() {
     t.call("find_stop", json!({ "owner": 1 }));
     assert_eq!(t.call("find_poll", json!({ "owner": 1 }))["no"], 0);
 }
+
+/// Something new from another program is found, on drives with a journal and on those without.
+#[test]
+fn new_things_from_outside() {
+    let t = T::new("outside");
+    t.put("z/a/one.txt", b"");
+    t.index();
+    t.put("z/a/two.txt", b"");
+    t.put("z/new/three.txt", b"");
+    std::thread::sleep(Duration::from_millis(3100));
+    assert_eq!(t.find("z", "*.txt", false, false), (vec!["a/one.txt".into(), "a/two.txt".into(), "new/three.txt".into()], vec![], false));
+}

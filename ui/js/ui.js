@@ -11,13 +11,19 @@ function build(list, depth, done) {
   for (const e of list.filter(Boolean)) {
     if (e === '-') { if (last !== '-') m.append(el('<hr>')); last = '-'; continue; }
     last = e;
-    const b = el(`<button role="menuitem${e.sel === undefined ? '' : 'radio'}" ${e.off ? 'disabled' : ''} ${e.sel === undefined ? '' : `aria-checked="${!!e.sel}"`}><span class="mi">${e.sel ? ic('check', 17) : e.i ? ic(e.i, 17) : ''}</span><span class="mt">${esc(e.t)}</span><kbd>${esc(e.k || '')}</kbd>${e.sub ? ic(chev(), 15) : ''}</button>`);
+    if (e.note) { m.append(el(`<div class="mnote">${esc(e.note)}</div>`)); continue; }
+    if (e.colors) {
+      const r = el(`<div class="mcol" role="group" aria-label="${esc(t('folderColor'))}">${e.colors.map(c => `<button data-c="${c}" class="fc-${c}" aria-label="${esc(t(c))}" title="${esc(t(c))}" aria-pressed="${c === e.sel}"></button>`).join('')}</div>`);
+      for (const b of $$('button', r)) { b.onpointerenter = () => closeMenus(depth + 1); b.onclick = () => { closeMenus(); e.on(b.dataset.c); }; }
+      m.append(r); continue;
+    }
+    const b = el(`<button role="menuitem${e.sel === undefined ? '' : 'radio'}" ${e.off ? 'disabled' : ''} ${e.sel === undefined ? '' : `aria-checked="${!!e.sel}"`}><span class="mi">${e.sel ? ic('check', 17) : e.svg ? e.svg : e.i ? ic(e.i, 17) : ''}</span><span class="mt">${e.html || esc(e.t)}</span><kbd>${esc(e.k || '')}</kbd>${e.sub ? ic(chev(), 15) : ''}</button>`);
     b.onpointerenter = () => {
       closeMenus(depth + 1);
       if (e.sub && !e.off) { const r = b.getBoundingClientRect(); show(build(e.sub, depth + 1, done), rtl() ? r.left + 3 : r.right - 3, r.top - 6, rtl(), r); }
     };
     if (e.sub) b.onclick = b.onpointerenter;
-    else b.onclick = () => { closeMenus(); done?.(); e.on?.(); };
+    else b.onclick = v => { closeMenus(); done?.(); e.on?.(v); };
     m.append(b);
   }
   if (m.lastElementChild?.tagName === 'HR') m.lastElementChild.remove();

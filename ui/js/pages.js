@@ -4,8 +4,9 @@ import { $, $$, esc, el, ic, ltr, logo } from './util.js';
 import { S, set, saveNow } from './store.js';
 import { DEFAULTS, keyOf, pretty, combo, setKey, resetKeys, actionFor } from './keys.js';
 import * as files from './files.js';
+import { icons } from './marks.js';
 
-export const VERSION = '0.2.0';
+export const VERSION = '0.2.1';
 export const TOOLS = { tools: ['rename', 'attr', 'zip', 'conv', 'sync', 'unlock'], space: ['size', 'dup', 'clean', 'empty'], system: ['info', 'drv', 'apps', 'boot', 'disk'], protect: ['vault', 'shred', 'undel', 'hash'] };
 
 const tool = k => (k === 'files' ? `<button class="tl" data-go="files"><b>${esc(t('t_files'))}</b><span>${esc(t('d_files'))}</span></button>` : `<div class="tl off"><b>${esc(t('t_' + k))}<em>${esc(t('soon'))}</em></b><span>${esc(t('d_' + k))}</span></div>`);
@@ -33,7 +34,7 @@ export function settings(redraw) {
     for (const b of $$('button', r)) b.onclick = () => { set({ [key]: b.dataset.v }); $$('button', r).forEach(c => c.setAttribute('aria-checked', c === b)); on?.(); };
     box.append(r);
   };
-  const tick = (key, label) => { const r = el(`<label class="set"><span>${esc(label)}</span><input type="checkbox" ${S[key] ? 'checked' : ''}></label>`); $('input', r).onchange = c => { set({ [key]: c.target.checked }); files.relabel(); }; box.append(r); };
+  const tick = (key, label, on) => { const r = el(`<label class="set"><span>${esc(label)}</span><input type="checkbox" ${S[key] ? 'checked' : ''}></label>`); $('input', r).onchange = c => { set({ [key]: c.target.checked }); files.relabel(); on?.(); }; box.append(r); };
   if (part === 'general') {
     seg(t('lang'), 'lang', [['ar', 'العربية'], ['en', 'English']], () => { setLang(S.lang); redraw(); });
     seg(t('theme'), 'theme', [['auto', t('auto')], ['light', t('light')], ['dark', t('dark')]], theme);
@@ -41,7 +42,7 @@ export function settings(redraw) {
     for (const b of $$('button', c)) b.onclick = () => { set({ color: b.dataset.c }); $$('button', c).forEach(x => x.setAttribute('aria-checked', x === b)); theme(); };
     box.append(c);
     seg(t('atStart'), 'start', [['pc', t('pc')], ['last', t('lastTabs')]]);
-  } else if (part === 'files') { tick('foldersFirst', t('foldersFirst')); tick('ext', t('showExt')); tick('hidden', t('hidden')); tick('dirSize', t('dirSize')); tick('askTrash', t('askTrash')); indexRow(box); } else if (part === 'keys') keysPage(box);
+  } else if (part === 'files') { tick('foldersFirst', t('foldersFirst')); tick('ext', t('showExt')); tick('hidden', t('hidden')); tick('dirSize', t('dirSize')); tick('colorExp', t('colorExp'), () => icons(Object.keys(S.colors))); tick('askTrash', t('askTrash')); indexRow(box); } else if (part === 'keys') keysPage(box);
   else box.append(el(`<div class="abt">${logo(92)}<div><h2>ToolDeck</h2><p>${esc(t('aboutT'))}</p><p>${esc(t('version', VERSION))}</p><p dir="ltr">© QasimMGM</p></div><p class="os">${esc(t('openSrc'))}: <bdi dir="ltr">Tauri, windows-rs, trash-rs, encoding_rs, memchr, zip (MIT / Apache 2.0), PDF.js (Apache 2.0), IBM Plex Sans Arabic (OFL 1.1)</bdi></p></div>`));
   return e;
 }

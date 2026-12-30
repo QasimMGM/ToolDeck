@@ -3,6 +3,7 @@ import { $, base, esc, el, ic, bytes, when, typeText, kindOf, extOf, nm, webImag
 import { movable } from './ui.js';
 import { call, fileUrl, thumbUrl } from './platform.js';
 import { Sizes, sizeText } from './sizes.js';
+import { colorOf } from './marks.js';
 import { font } from './fonts.js';
 
 let pdfjs;
@@ -25,7 +26,7 @@ export function show(box, path, it, { big = false, info = () => {} } = {}) {
   };
   const say = (text, icon = fileSvg(big ? 96 : 72)) => put(el(`<div class="pno">${icon}<span>${esc(text)}</span></div>`));
   if (it.f & 1) {
-    put(el(`<div class="pno">${folderSvg(big ? 160 : 96)}</div>`));
+    put(el(`<div class="pno">${folderSvg(big ? 160 : 96, colorOf(path))}</div>`));
     if (!(it.f & 8)) {
       const s = new Sizes(z => { z = z[path]; if (z && !dead) { const n = i => ltr(z[i].toLocaleString('en-US') + (z[4] ? '' : '…')); info('size', sizeText(z) + (z[4] ? '' : '…')); info('filesN', n(1)); info('dirsN', n(2)); } });
       s.want([path]); clean = () => s.want([]);

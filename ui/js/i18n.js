@@ -36,6 +36,9 @@ const S = {
   fixed: ['قرص محلي', 'Local disk'], removable: ['قرص خارجي', 'Removable disk'], network: ['قرص شبكة', 'Network drive'],
   optical: ['قرص ضوئي', 'Optical drive'], ram: ['قرص ذاكرة', 'RAM disk'], freeOf: ['{0} متاح من {1}', '{0} free of {1}'],
   notReadyD: ['غير جاهز', 'Not ready'],
+  favs: ['المفضلة', 'Favourites'], favAdd: ['إضافة إلى المفضلة', 'Add to Favourites'], favDel: ['إزالة من المفضلة', 'Remove from Favourites'], favUp: ['تحريك إلى الأعلى', 'Move up'], favDrop: ['أفلته هنا لإضافته إلى المفضلة', 'Drop here to add to Favourites'],
+  sendTo: ['إرسال إلى', 'Send to'], sendHint: ['مع Shift ينقل بدل النسخ', 'Hold Shift to move instead of copy'], folderColor: ['لون المجلد', 'Folder colour'], colorExp: ['إظهار ألوان المجلدات في مستكشف ويندوز أيضاً', 'Show folder colours in File Explorer too'],
+  yellow: ['أصفر', 'Yellow'], red: ['أحمر', 'Red'], orange: ['برتقالي', 'Orange'], green: ['أخضر', 'Green'], pink: ['وردي', 'Pink'], grey: ['رمادي', 'Grey'],
   // toolbar
   back: ['رجوع', 'Back'], forward: ['تقدم', 'Forward'], up: ['المجلد الأعلى', 'Up one folder'], refresh: ['تحديث', 'Refresh'],
   address: ['كتابة المسار', 'Type a path'], filter: ['بحث', 'Search'], clear: ['مسح', 'Clear'],

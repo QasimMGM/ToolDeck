@@ -19,7 +19,8 @@ use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 const DEAD: u8 = 0x80;
-const REBUILD_AGE: Duration = Duration::from_secs(600);
+/// A drive without a journal that is read faster than this is read again for each search.
+const QUICK: Duration = Duration::from_millis(500);
 const SAVE_EVERY: Duration = Duration::from_secs(600);
 
 /// One line per item in several columns. Item 0 is the drive itself.
@@ -412,16 +413,21 @@ impl Vol {
         if self.stop.load(SeqCst) {
             return;
         }
-        self.ms[0].store(t.elapsed().as_millis() as u64, SeqCst);
+        let first = !self.file.exists();
+        self.ms[0].store((t.elapsed().as_millis() as u64).max(1), SeqCst);
         f.built = Instant::now();
         self.ready.store(true, SeqCst);
         self.rebuild.store(false, SeqCst);
         self.catch_up(f);
-        self.save(f);
+        // A quick drive is read often, but written to the disk only now and then.
+        if first || f.mark.is_some() || f.saved.elapsed() > SAVE_EVERY {
+            self.save(f);
+        } else {
+            f.changed = true;
+        }
     }
     /// Reads the whole drive again; the old names stay in use until it is done.
-    fn read_again(&self) {
-        let mut f = self.feed.lock().unwrap();
+    fn read_again(&self, f: &mut Feed) {
         let t = Instant::now();
         f.mark = scan::mark(&self.root);
         f.sizes_only.clear();
@@ -429,7 +435,7 @@ impl Vol {
         walk(&tree, vec![(0, self.root.clone())], &self.stop);
         if !self.stop.load(SeqCst) {
             *self.tree.write().unwrap() = tree.into_inner().unwrap();
-            self.finish(&mut f, t);
+            self.finish(f, t);
         }
     }
     fn catch_up(&self, f: &mut Feed) {
@@ -665,7 +671,7 @@ impl Index {
         let busy = self.used.lock().unwrap().elapsed() < Duration::from_secs(60);
         for x in self.vols.lock().unwrap().clone() {
             if x.rebuild.load(SeqCst) && !x.stop.load(SeqCst) {
-                x.read_again();
+                x.read_again(&mut x.feed.lock().unwrap());
                 continue;
             }
             let mut f = x.feed.lock().unwrap();
@@ -712,10 +718,17 @@ impl Index {
                 f = v.feed.try_lock();
             }
             if let Ok(mut f) = f {
-                if f.mark.is_none() && f.built.elapsed() > REBUILD_AGE {
-                    v.rebuild.store(true, SeqCst);
-                }
                 v.catch_up(&mut f);
+                // Without a journal new things are found only by reading again: at once where that is
+                // quick, else in the background, and not again and again while the user types.
+                let took = Duration::from_millis(v.ms[0].load(SeqCst));
+                if f.mark.is_none() && f.built.elapsed() > (took * 20).max(Duration::from_secs(3)) {
+                    if took < QUICK && took > Duration::ZERO {
+                        v.read_again(&mut f);
+                    } else {
+                        v.rebuild.store(true, SeqCst);
+                    }
+                }
             }
         }
         let Some(top) = v.tree.read().unwrap().find(&rel) else { return false };
@@ -920,8 +933,5 @@ mod tests {
         println!("the drive itself is {:x}", scan::id_of(&root));
         assert_ne!(scan::id_of(&root), 0);
         fs::remove_dir_all(&d).unwrap();
-        let a = Instant::now();
-        let t = read(&root);
-        println!("{} items read in {:?}", t.read().unwrap().len(), a.elapsed());
     }
 }

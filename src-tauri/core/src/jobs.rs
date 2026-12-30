@@ -34,6 +34,8 @@ pub enum Act {
     Moved(PathBuf, PathBuf),
     Created(PathBuf),
     RemovedDir(PathBuf),
+    /// An empty folder that came back; taking it back removes it only while it is empty.
+    BackDir(PathBuf),
     Trashed(PathBuf),
 }
 
@@ -62,6 +64,8 @@ struct State {
     answer: Option<(String, bool)>,
     fails: Vec<Fail>,
     skipped: u64,
+    /// Deleted for good, because there was no Recycle Bin for them.
+    gone: u64,
     made: Vec<String>,
 }
 
@@ -150,15 +154,19 @@ struct Queue {
 pub struct Jobs {
     all: Mutex<Vec<Arc<Job>>>,
     undo: Mutex<Vec<Undo>>,
+    redo: Mutex<Vec<Undo>>,
+    sizes: Arc<crate::sizes::Sizes>,
     next: AtomicU64,
     queue: Queue,
 }
 
 impl Jobs {
-    pub fn new() -> Arc<Self> {
+    pub fn new(sizes: Arc<crate::sizes::Sizes>) -> Arc<Self> {
         let j = Arc::new(Jobs {
             all: Mutex::new(vec![]),
             undo: Mutex::new(vec![]),
+            redo: Mutex::new(vec![]),
+            sizes,
             next: AtomicU64::new(1),
             queue: Queue::default(),
         });
@@ -217,6 +225,7 @@ impl Jobs {
                 answer: None,
                 fails: vec![],
                 skipped: 0,
+                gone: 0,
                 made: vec![],
             }),
             cv: Condvar::new(),
@@ -235,10 +244,18 @@ impl Jobs {
     }
 
     pub fn push_undo(&self, u: Undo) {
+        self.sizes.stale();
+        if !u.acts.is_empty() {
+            // Something new happened, so what was undone before can not be done again.
+            self.redo.lock().unwrap().clear();
+            Self::keep(&self.undo, u);
+        }
+    }
+    fn keep(list: &Mutex<Vec<Undo>>, u: Undo) {
         if u.acts.is_empty() {
             return;
         }
-        let mut v = self.undo.lock().unwrap();
+        let mut v = list.lock().unwrap();
         v.push(u);
         if v.len() > 50 {
             v.remove(0);
@@ -247,15 +264,21 @@ impl Jobs {
 
     pub fn undo_info(&self) -> Value {
         let v = self.undo.lock().unwrap();
-        json!({ "n": v.len(), "label": v.last().map(|u| u.label.clone()) })
+        json!({ "n": v.len(), "label": v.last().map(|u| u.label.clone()), "redo": self.redo.lock().unwrap().len() })
     }
 
     pub fn undo(self: &Arc<Self>) -> Res<u64> {
+        self.back(&self.undo, "undo")
+    }
+    pub fn redo(self: &Arc<Self>) -> Res<u64> {
+        self.back(&self.redo, "redo")
+    }
+    fn back(self: &Arc<Self>, list: &Mutex<Vec<Undo>>, op: &str) -> Res<u64> {
         if self.all.lock().unwrap().iter().any(|j| j.live()) {
             return Err(Fail::new("busy", ""));
         }
-        let u = self.undo.lock().unwrap().pop().ok_or_else(|| Fail::new("noundo", ""))?;
-        Ok(self.spawn("undo", vec![], None, Some(u), false))
+        let u = list.lock().unwrap().pop().ok_or_else(|| Fail::new(if op == "undo" { "noundo" } else { "noredo" }, ""))?;
+        Ok(self.spawn(op, vec![], None, Some(u), false))
     }
 
     pub fn control(&self, id: u64, action: &str, a: &Value) -> Res<()> {
@@ -299,7 +322,7 @@ impl Jobs {
                     "dst": j.dst.as_ref().map(|p| p.to_string_lossy().into_owned()),
                     "total_b": s.total_b, "total_n": s.total_n, "done_b": s.done_b, "done_n": s.done_n, "cur": s.cur,
                     "ask": s.ask, "fails": s.fails.iter().take(100).collect::<Vec<_>>(), "fail_n": s.fails.len(),
-                    "skipped": s.skipped, "made": s.made, "src": j.src.iter().take(1000).map(|p| p.to_string_lossy()).collect::<Vec<_>>() })
+                    "skipped": s.skipped, "gone": s.gone, "made": s.made, "src": j.src.iter().take(1000).map(|p| p.to_string_lossy()).collect::<Vec<_>>() })
             })
             .collect::<Vec<_>>())
     }
@@ -308,7 +331,7 @@ impl Jobs {
         if job.check().is_ok() {
             job.st.lock().unwrap().status = Status::Running;
         }
-        let mut r = Run { job, acts: vec![], conflict: None, skip_errors: false, moving: job.op == "move", undoing: false, tmp: 0 };
+        let mut r = Run { job, acts: vec![], conflict: None, skip_errors: false, moving: job.op == "move", undoing: false, no_bin: None, tmp: 0 };
         keep_awake(true);
         let end = match job.op.as_str() {
             "copy" | "move" => r.transfer(),
@@ -318,8 +341,13 @@ impl Jobs {
         };
         keep_awake(false);
         let acts = std::mem::take(&mut r.acts);
-        if job.op != "undo" {
-            self.push_undo(Undo { label: job.op.clone(), acts });
+        match job.undo.as_ref().map(|u| u.label.clone()) {
+            None => self.push_undo(Undo { label: job.op.clone(), acts }),
+            // What an undo did is itself a list that can be undone: that is the redo, and the reverse.
+            Some(label) => {
+                self.sizes.stale();
+                Self::keep(if job.op == "undo" { &self.redo } else { &self.undo }, Undo { label, acts });
+            }
         }
         let mut st = job.st.lock().unwrap();
         st.ask = None;
@@ -347,6 +375,8 @@ struct Run<'a> {
     skip_errors: bool,
     moving: bool,
     undoing: bool,
+    /// What to do with things that no Recycle Bin takes, once the user answered for all.
+    no_bin: Option<String>,
     tmp: u32,
 }
 
@@ -367,8 +397,7 @@ impl Run<'_> {
                 Err(e) => {
                     self.job.check()?;
                     let mut fail = Fail::io(&e, p);
-                    if self.job.op == "trash" && fail.code == "other" {
-                        // Too large for the bin, or a drive without one. The item stays where it is.
+                    if self.undoing && fail.code == "other" {
                         fail.code = "nobin".into();
                     }
                     if !self.skip_errors {
@@ -641,19 +670,52 @@ impl Run<'_> {
     fn trash(&mut self) -> Go<()> {
         let src = self.allowed();
         self.job.st.lock().unwrap().total_n = src.len() as u64;
+        let mut gone: Vec<PathBuf> = vec![];
         for part in src.chunks(16) {
             self.job.check()?;
             self.job.cur(&part[0]);
             if trash_many(part).is_err() {
                 // One of them has a problem: go one by one to find it.
                 for p in part.iter().filter(|p| exists(p)) {
-                    self.attempt(p, |_| trash_many(std::slice::from_ref(p)))?;
+                    self.trash_one(p, &mut gone)?;
                 }
             }
-            for p in part.iter().filter(|p| !exists(p)) {
+            for p in part.iter().filter(|p| !exists(p) && !gone.contains(p)) {
                 self.acts.push(Act::Trashed(p.clone()));
             }
-            self.job.st.lock().unwrap().done_n += part.len() as u64;
+            self.job.st.lock().unwrap().done_n = src.len().min(self.acts.len() + gone.len()) as u64;
+        }
+        Ok(())
+    }
+
+    /// Too large for the bin, or a drive without one: the user may delete it for good, or leave it.
+    fn trash_one(&mut self, p: &PathBuf, gone: &mut Vec<PathBuf>) -> Go<()> {
+        self.job.check()?;
+        match trash_many(std::slice::from_ref(p)) {
+            Ok(()) => return Ok(()),
+            Err(e) if Fail::io(&e, p).code != "other" => {
+                return self.attempt(p, |_| trash_many(std::slice::from_ref(p))).map(|_| ());
+            }
+            Err(_) => {}
+        }
+        let choice = match self.no_bin.clone() {
+            Some(c) => c,
+            None => {
+                let (c, all) = self.job.ask(json!({ "kind": "nobin", "path": p.to_string_lossy(), "dir": is_real_dir(p) }))?;
+                if all {
+                    self.no_bin = Some(c.clone());
+                }
+                c
+            }
+        };
+        if choice == "delete" {
+            self.delete(p)?;
+            if !exists(p) {
+                gone.push(p.clone());
+                self.job.st.lock().unwrap().gone += 1;
+            }
+        } else {
+            self.job.st.lock().unwrap().skipped += 1;
         }
         Ok(())
     }
@@ -704,15 +766,25 @@ impl Run<'_> {
                             let _ = fs::create_dir_all(d);
                         }
                         if let Some(p) = self.move_item(to, from, false)? {
+                            self.acts.push(Act::Moved(to.clone(), p.clone()));
                             self.job.st.lock().unwrap().made.push(p.to_string_lossy().into());
                         }
                     }
                 }
                 Act::Created(p) if exists(p) => {
-                    self.attempt(p, |_| trash_many(std::slice::from_ref(p)))?;
+                    if self.attempt(p, |_| trash_many(std::slice::from_ref(p)))?.is_some() {
+                        self.acts.push(Act::Trashed(p.clone()));
+                    }
                 }
                 Act::RemovedDir(p) => {
-                    let _ = fs::create_dir_all(p);
+                    if !exists(p) && fs::create_dir_all(p).is_ok() {
+                        self.acts.push(Act::BackDir(p.clone()));
+                    }
+                }
+                Act::BackDir(p) => {
+                    if fs::remove_dir(p).is_ok() {
+                        self.acts.push(Act::RemovedDir(p.clone()));
+                    }
                 }
                 Act::Trashed(p) => bin.push(p.clone()),
                 Act::Created(_) => {}
@@ -721,8 +793,11 @@ impl Run<'_> {
         }
         if !bin.is_empty() {
             for f in restore_many(&bin) {
+                // Not restored: whatever has this name now is not ours to touch in a redo.
+                bin.retain(|p| p.to_string_lossy() != f.path.as_str());
                 self.job.fail(f);
             }
+            self.acts.extend(bin.iter().filter(|p| exists(p)).map(|p| Act::Created(p.clone())));
             let mut st = self.job.st.lock().unwrap();
             st.made.extend(bin.iter().filter(|p| exists(p)).map(|p| p.to_string_lossy().into_owned()));
         }
@@ -884,6 +959,9 @@ pub fn trash_many(p: &[PathBuf]) -> io::Result<()> {
     let bin = std::env::temp_dir().join("tdbin");
     fs::create_dir_all(&bin)?;
     for p in p {
+        if p.components().any(|c| c.as_os_str() == "nobin") {
+            return Err(io::Error::other("no bin here"));
+        }
         let mut list = BIN.lock().unwrap();
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
         let to = bin.join(format!("{now}_{}", list.len()));
@@ -898,6 +976,7 @@ pub fn restore_many(want: &[PathBuf]) -> Vec<Fail> {
     want.iter()
         .filter_map(|w| match list.iter().rev().find(|(o, t)| o == w && exists(t)) {
             None => Some(Fail::at("notinbin", w)),
+            Some(_) if exists(w) => Some(Fail::at("exists", w)),
             Some((o, t)) => fs::rename(t, o).err().map(|e| Fail::io(&e, w)),
         })
         .collect()

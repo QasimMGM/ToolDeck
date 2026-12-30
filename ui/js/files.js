@@ -9,6 +9,7 @@ import * as jobs from './jobs.js';
 import { menu, menuAt, dialog, toast, modal } from './ui.js';
 
 export const tabs = [];
+let woke = 0, tools, undos = { n: 0, redo: 0 };
 let cur = null, places = [], drives = [], cutSet = new Set(), root, side, mid, panel, bar, look, go;
 const pane = () => cur.panes[cur.active];
 const other = () => (cur.split ? cur.panes[1 - cur.active] : null);
@@ -18,7 +19,7 @@ export const current = () => cur;
 
 // ---- what a pane needs from this screen
 const host = {
-  activate(p) { const i = cur.panes.indexOf(p); if (i >= 0 && i !== cur.active) { cur.active = i; marks(); update(); } },
+  activate(p) { const i = cur.panes.indexOf(p); if (i >= 0 && i !== cur.active) { cur.active = i; woke = performance.now(); marks(); update(); } },
   change(p, what) {
     if (what === 'path') { drawTabs(); markSide(); remember(); }
     if (p === pane()) update(what === 'path');
@@ -29,25 +30,26 @@ const host = {
   sort(k) { set(S.sort === k ? { desc: !S.desc } : { sort: k, desc: k === 'size' || k === 'date' }); rebuild(); },
   viewMenu: b => menuAt(viewList(), b),
   restyle: () => widths(),
-  after: () => refreshOthers(),
+  after: () => { refreshOthers(); undoState(); },
+  slow: p => p.startsWith('\\\\') || /network|optical/.test(drives.find(d => inside(p, d.path))?.kind || ''),
   error: (f, n) => toast((n ? '\u2068' + n + '\u2069: ' : '') + errText(f)),
   async pcData(fresh) { if (fresh) await loadPlaces(); return true; },
   drawPc,
 };
-function rebuild() { for (const p of everyPane()) { p.drawAddr(); p.drawHead(); p.build(); } }
+function rebuild() { for (const p of everyPane()) { p.drawAddr(); p.drawHead(); p.build(); } if (cur) visible().forEach(p => p.wantSizes()); }
 function widths() { const r = document.documentElement.style; r.setProperty('--c1', S.cols.s + 'px'); r.setProperty('--c2', S.cols.t + 'px'); r.setProperty('--c3', S.cols.d + 'px'); }
 
 // ---- screen
 export async function init(goSection) {
   go = goSection;
-  root = el(`<div id="files"><div class="fmid"><aside class="side"></aside><i class="grip g1"></i><div class="panes"></div><i class="grip g2"></i></div><footer class="bar"></footer></div>`);
-  side = $('.side', root); mid = $('.panes', root); bar = $('.bar', root);
+  root = el(`<div id="files"><div class="tb" role="toolbar"></div><div class="fmid"><aside class="side"></aside><i class="grip g1"></i><div class="panes"></div><i class="grip g2"></i></div><footer class="bar"></footer></div>`);
+  side = $('.side', root); mid = $('.panes', root); bar = $('.bar', root); tools = $('.tb', root); drawTools();
   panel = new Panel(); $('.fmid', root).append(panel.el);
   widths(); grips();
   jobs.init({ finished });
   await loadPlaces();
   win.onDrop(outside);
-  addEventListener('focus', () => { if (root.isConnected) visible().forEach(p => (p.path ? !p.renaming && p.load(false) : p.load(true))); });
+  addEventListener('focus', () => { woke = performance.now(); if (root.isConnected) visible().forEach(p => (p.path ? !p.renaming && p.load(false) : p.load(true))); });
   setInterval(() => { if (root.isConnected && document.hasFocus() && !document.hidden) visible().forEach(p => p.poll()); }, 1500);
   setInterval(async () => { if (root.isConnected && document.hasFocus()) { const a = JSON.stringify(drives); await loadPlaces(); if (a !== JSON.stringify(drives)) visible().forEach(p => !p.path && p.paint()); } }, 5000);
   return root;
@@ -56,7 +58,7 @@ async function loadPlaces() {
   try { [places, drives] = await Promise.all([places.length ? places : call('places'), call('drives')]); } catch { /* keep the old ones */ }
   drawSide();
 }
-export function relabel() { panel.drop(); for (const p of everyPane()) { p.drawTop(); p.drawHead(); p.build(); } drawSide(); drawTabs(); widths(); if (cur) { arrange(); update(true); } }
+export function relabel() { panel.drop(); drawTools(); for (const p of everyPane()) { p.drawTop(); p.drawHead(); p.build(); } drawSide(); drawTabs(); widths(); if (cur) { arrange(); update(true); } }
 
 const driveIcon = d => ({ removable: 'usb', network: 'net', optical: 'optical' })[d.kind] || 'drive';
 const driveName = d => (d.label || t(d.kind)) + ' ' + ltr('(' + d.path.replace(/[\\/]$/, '') + ')');
@@ -65,25 +67,45 @@ let sideHtml = '';
 function drawSide() {
   const row = (path, icon, text, extra = '') => `<button class="sr" data-path="${esc(path)}" ${path ? 'data-drop="dir"' : ''}>${ic(icon, 18)}<span class="st">${text}</span>${extra}</button>`;
   const h = row('', 'pc', esc(t('pc'))) + `<h2>${esc(t('quick'))}</h2>` + places.map(p => row(p.path, p.key, esc(t(p.key)))).join('') + `<h2>${esc(t('drives'))}</h2>` +
-    drives.map(d => row(d.path, driveIcon(d), esc(driveName(d)), d.total ? `<span class="sd"><i style="width:${used(d)}%" class="${used(d) > 90 ? 'full' : ''}"></i></span><small>${t('free', bytes(d.free))}</small>` : '')).join('');
+    drives.map(d => row(d.path, driveIcon(d), esc(driveName(d)), d.total ? `<span class="sd"><i style="width:${used(d)}%" class="${used(d) > 90 ? 'full' : ''}"></i></span><small>${t('freeOf', bytes(d.free), bytes(d.total))}</small>` : '')).join('');
   if (h === sideHtml) return;
   sideHtml = h; side.innerHTML = h;
   for (const b of $$('.sr', side)) {
     b.onclick = () => { pane().nav(b.dataset.path); pane().list.focus(); };
     b.onauxclick = e => { if (e.button === 1) add(b.dataset.path); };
-    b.oncontextmenu = e => { e.preventDefault(); menu([{ t: t('open'), on: b.onclick }, { t: t('openTab'), i: 'plus', on: () => add(b.dataset.path) }, cur.split && { t: t('openOther'), i: 'split', on: () => other().nav(b.dataset.path) }, b.dataset.path && '-', b.dataset.path && { t: t('props'), i: 'settings', on: () => sh('properties', [b.dataset.path]) }], e.clientX, e.clientY); };
+    b.oncontextmenu = e => placeMenu(e, b.dataset.path, b.onclick);
   }
   markSide();
+}
+function placeMenu(e, path, open) {
+  e.preventDefault(); e.stopPropagation();
+  menu([{ t: t('open'), on: open }, { t: t('openTab'), i: 'plus', on: () => add(path) }, cur.split && { t: t('openOther'), i: 'split', on: () => other().nav(path) }, path && '-', path && { t: t('props'), i: 'settings', on: () => sh('properties', [path]) }], e.clientX, e.clientY);
 }
 function markSide() { if (cur) for (const b of $$('.sr', side)) b.classList.toggle('on', pane().path ? !!b.dataset.path && samePath(b.dataset.path, pane().path) : !b.dataset.path); }
 
 function drawPc(p) {
   p.live.forEach(e => e.remove()); p.live.clear(); p.inn.style.height = '0';
-  $('.pcbox', p.list)?.remove();
+  const old = $('.pcbox', p.list), had = old?.contains(document.activeElement); old?.remove();
   const b = el(`<div class="pcbox"><h2>${esc(t('drives'))}</h2><div class="pcg">${drives.map(d => `<button class="pcd" data-path="${esc(d.path)}" data-drop="dir">${ic(driveIcon(d), 34)}<span><b>${esc(driveName(d))}</b>${d.total ? `<span class="sd"><i style="width:${used(d)}%" class="${used(d) > 90 ? 'full' : ''}"></i></span><small>${t('freeOf', bytes(d.free), bytes(d.total))}</small>` : `<small>${esc(t(d.ready ? d.kind : 'notReadyD'))}</small>`}</span></button>`).join('')}</div>
     <h2>${esc(t('quick'))}</h2><div class="pcg">${places.map(x => `<button class="pcd sm" data-path="${esc(x.path)}" data-drop="dir">${ic(x.key, 26)}<b>${esc(t(x.key))}</b></button>`).join('')}</div></div>`);
-  for (const x of $$('.pcd', b)) { x.onclick = () => p.nav(x.dataset.path); x.onauxclick = e => { if (e.button === 1) add(x.dataset.path); }; }
+  // One click chooses, two open, as with the files.
+  const cards = $$('.pcd', b);
+  cards.forEach((x, i) => {
+    const path = x.dataset.path, open = () => { p.nav(path); p.list.focus(); };
+    x.onfocus = x.onclick = () => p.pickPc(path);
+    x.ondblclick = open; x.onauxclick = e => { if (e.button === 1) add(path); };
+    x.oncontextmenu = e => { p.pickPc(path); placeMenu(e, path, open); };
+    x.onkeydown = e => {
+      if (e.ctrlKey || e.altKey || e.shiftKey) return;
+      const d = { ArrowLeft: rtl() ? 1 : -1, ArrowRight: rtl() ? -1 : 1 }[e.key], r = x.getBoundingClientRect(), v = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+      const near = v && cards.map(c => [c, c.getBoundingClientRect()]).filter(([, q]) => (q.top - r.top) * v > 4).sort((a, c) => Math.abs(a[1].top - r.top) - Math.abs(c[1].top - r.top) || Math.abs(a[1].left - r.left) - Math.abs(c[1].left - r.left))[0]?.[0];
+      if (e.key === 'Enter') open(); else if (d) cards[i + d]?.focus(); else if (v) near?.focus(); else return;
+      e.preventDefault(); e.stopPropagation();
+    };
+  });
+  b.onpointerdown = e => { if (!e.target.closest('.pcd')) p.pickPc(null); };
   p.list.append(b);
+  const on = cards.find(x => x.dataset.path === p.pcSel); if (on) { on.classList.add('on'); if (had) on.focus(); }
 }
 
 function grips() {
@@ -137,9 +159,12 @@ export function drawTabs() {
 }
 function remember() { S.tabs = tabs.map(x => ({ p: x.panes.map(p => p.path), a: x.active, s: x.split, r: x.ratio, on: x === cur })); save(); }
 
+let counted = [];
 function arrange() {
   mid.innerHTML = '';
   const v = visible();
+  for (const p of counted) if (!v.includes(p)) p.sizes.want([]);
+  counted = v; v.forEach(p => p.wantSizes());
   v.forEach((p, i) => {
     if (i) {
       const g = el('<i class="grip gm"></i>');
@@ -164,21 +189,40 @@ export function toggleSplit() {
 }
 export function togglePanel() { set({ preview: !S.preview }); update(true); }
 
+// ---- buttons above the files
+const TOOLBAR = [['mkdir', 'mkdirI'], 0, ['undo'], ['redo'], ['refresh'], 0, ['cut', 'cutI'], ['copy', 'copyI'], ['paste', 'pasteI'], 0, ['rename', 'edit'], ['del', 'trash'], 0, ['selectAll', 'all'], ['selectNone', 'noneI'], ['invert', 'inv'], 1, ['split'], ['pane']];
+function drawTools() {
+  tools.innerHTML = TOOLBAR.map(x => (x === 0 ? '<i class="tsep"></i>' : x === 1 ? '<span class="grow"></span>' : `<button class="ib" data-a="${x[0]}" ${x[0] === 'pane' ? 'data-flip' : ''} data-tip="${esc(t(x[0]))} ${shown(x[0])}" aria-label="${esc(t(x[0]))}">${ic(x[1] || x[0], 19)}</button>`)).join('');
+  tools.setAttribute('aria-label', t('files'));
+  for (const b of $$('button', tools)) b.onclick = () => run(b.dataset.a);
+}
+function markTools() {
+  const p = pane(), n = p.sel.size, all = p.vis.length, off = { mkdir: !p.path, undo: !undos.n, redo: !undos.redo, cut: !n, copy: !n, paste: !p.path, rename: n !== 1, del: !n, selectAll: !p.path || n === all, selectNone: !n, invert: !p.path || !all };
+  for (const b of $$('button', tools)) {
+    const a = b.dataset.a; b.disabled = !!off[a];
+    if (a === 'split' || a === 'pane') { const on = a === 'split' ? cur.split : S.preview; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
+  }
+}
+async function undoState() { try { undos = await call('undo_info'); } catch { /* keep */ } if (cur) markTools(); }
+/** Reads everything on the screen again, and shows that it did. */
+async function refresh() {
+  const b = $('[data-a=refresh] .ic', tools); b.classList.remove('spin'); void b.getBoundingClientRect(); b.classList.add('spin');
+  panel.drop();
+  await Promise.all([loadPlaces(), ...visible().map(p => (p.renaming ? null : p.load(!p.path, true)))]);
+  update(true); told = t('refreshed'); drawBar(); clearTimeout(toldT); toldT = setTimeout(() => { told = ''; drawBar(); }, 1600);
+}
+
 // ---- lower bar and preview
+let told = '', toldT;
 let pt;
 function update(force) {
   if (!cur) return;
-  drawBar();
+  drawBar(); markTools(); root.classList.toggle('two', cur.split);
   root.classList.toggle('nopv', !S.preview);
   if (!S.preview) { panel.drop(); return; }
   clearTimeout(pt); const p = pane(); pt = setTimeout(() => { if (p === pane()) panel.update(p, force === true); }, 110);
 }
-function drawBar() {
-  const p = pane(), n = p.sel.size, b = (a, i, off, main) => `<button class="btn" data-a="${a}" ${off ? 'disabled' : ''} data-tip="${esc(t(a))} ${shown(a)}">${ic(i, 17)}<span>${esc(t(main || a))}</span></button>`;
-  bar.innerHTML = `<div class="bs">${p.status()}</div><span class="grow"></span><div class="ba">${b('mkdir', 'plus', !p.path)}${b('cut', 'cutI', !n)}${b('copy', 'copyI', !n)}${b('paste', 'pasteI', !p.path)}${b('rename', 'edit', n !== 1)}${b('del', 'trash', !n)}</div>
-    <div class="bt"><button class="ib ${cur.split ? 'on' : ''}" data-a="split" aria-pressed="${cur.split}" data-tip="${esc(t('split'))} ${shown('split')}" aria-label="${esc(t('split'))}">${ic('split', 19)}</button><button class="ib ${S.preview ? 'on' : ''}" data-a="pane" data-flip aria-pressed="${S.preview}" data-tip="${esc(t('pane'))} ${shown('pane')}" aria-label="${esc(t('pane'))}">${ic('pane', 19)}</button></div>`;
-  for (const x of $$('button', bar)) x.onclick = () => run(x.dataset.a);
-}
+function drawBar() { bar.innerHTML = `<div class="bs">${pane().status()}${told ? ` <span class="told">${esc(told)}</span>` : ''}</div>`; }
 
 // ---- doing things
 async function openItem(p, it) {
@@ -216,17 +260,19 @@ async function newFolder() {
   try {
     const x = await call('mkdir', { dir: p.path, name: t('mkdir') });
     if (p.q) p.setFilter('');
-    await p.load(false); p.selectNames([base(x)]); refreshOthers(); p.rename(base(x));
+    await p.load(false); p.selectNames([base(x)]); refreshOthers(); undoState(); p.rename(base(x));
   } catch (f) { host.error(f); }
 }
 function toOther(op) { const o = other(); if (o?.path) jobs.start(op, pane().paths(), o.path); }
 function refreshOthers() { visible().forEach(p => p !== pane() && p.path && p.load(false)); }
 
 async function finished(j) {
+  undoState(); if (panel.dir) panel.drop();
   await Promise.all(visible().map(p => (p.path && !p.renaming ? p.load(false) : null)));
-  if (j.made.length && (j.op === 'copy' || j.op === 'move' || j.op === 'undo')) {
+  const back = j.op === 'undo' || j.op === 'redo';
+  if (j.made.length && (j.op === 'copy' || j.op === 'move' || back)) {
     const d = parent(j.made[0]), p = visible().find(x => x.path && samePath(x.path, d));
-    if (p && !(other() && j.op !== 'undo' && p !== pane())) p.selectNames(j.made.filter(m => samePath(parent(m), d)).map(base));
+    if (p && !(other() && !back && p !== pane())) p.selectNames(j.made.filter(m => samePath(parent(m), d)).map(base));
   }
   const p = pane();
   if ((j.op === 'trash' || j.op === 'delete') && p.nextFocus !== undefined) { const i = p.nextFocus; p.nextFocus = undefined; if (!p.sel.size && p.vis.length) { p.focus = p.anchor = clamp(i, 0, p.vis.length - 1); p.paint(); } }
@@ -236,13 +282,13 @@ async function finished(j) {
 export function run(a) {
   const p = pane();
   const f = {
-    back: () => p.go(-1), forward: () => p.go(1), up: () => p.goUp(), refresh: () => p.load(false), address: () => p.editPath(), filter: () => { p.fin.focus(); p.fin.select(); },
+    back: () => p.go(-1), forward: () => p.go(1), up: () => p.goUp(), refresh, address: () => p.editPath(), filter: () => { p.fin.focus(); p.fin.select(); },
     newTab: () => add(), closeTab: () => closeTab(), nextTab: () => step(1), prevTab: () => step(-1), split: toggleSplit, pane: togglePanel,
     switchPane: () => { if (cur.split) { cur.active = 1 - cur.active; marks(); update(true); pane().list.focus(); } },
     look: () => { if (p.path && p.focus >= 0 && p.vis[p.focus]) { if (!p.sel.has(p.vis[p.focus].n) || p.sel.size > 1) p.pick(p.focus); look = new Look(p, it => openItem(p, it)); } },
-    copy: () => clip(false), cut: () => clip(true), paste: () => paste(), toOther: () => toOther('copy'), moveOther: () => toOther('move'), undo: () => jobs.undo(),
+    copy: () => clip(false), cut: () => clip(true), paste: () => paste(), toOther: () => toOther('copy'), moveOther: () => toOther('move'), undo: () => jobs.undo(), redo: () => jobs.redo(),
     rename: () => { if (p.path && p.focus >= 0 && p.sel.size) p.rename(); }, mkdir: newFolder, del: () => remove(false), delForever: () => remove(true),
-    selectAll: () => p.path && p.all(), invert: () => p.path && p.invert(), copyPath: () => copyPath(), props: () => sh('properties', [p.paths()[0] || p.path]),
+    selectAll: () => p.path && p.all(), selectNone: () => p.clearSel(), invert: () => p.path && p.invert(), copyPath: () => copyPath(), props: () => { const x = p.path ? p.paths()[0] || p.path : p.pcSel; if (x) sh('properties', [x]); },
     v_details: () => view('details'), v_icons: () => view('icons'), v_thumbs: () => view('thumbs'), hidden: () => { set({ hidden: !S.hidden }); rebuild(); update(); },
   }[a];
   if (!f) return false;
@@ -257,6 +303,7 @@ const viewList = () => [
   ...['details', 'icons', 'thumbs'].map(v => ({ t: t('v_' + v), sel: S.view === v, k: shown('v_' + v), on: () => view(v) })), '-',
   { t: t('sortBy'), sub: [...['name', 'size', 'type', 'date'].map(k => ({ t: t(k), sel: S.sort === k, on: () => { set({ sort: k }); rebuild(); } })), '-', { t: t('asc'), sel: !S.desc, on: () => { set({ desc: false }); rebuild(); } }, { t: t('desc'), sel: S.desc, on: () => { set({ desc: true }); rebuild(); } }] },
   { t: t('groupBy'), sub: ['none', 'name', 'size', 'type', 'date'].map(k => ({ t: t(k), sel: S.group === k, on: () => { set({ group: k }); rebuild(); } })) }, '-',
+  { t: t('showExt'), sel: S.ext, on: () => { set({ ext: !S.ext }); rebuild(); } },
   { t: t('hidden'), sel: S.hidden, k: shown('hidden'), on: () => run('hidden') },
 ];
 
@@ -266,7 +313,7 @@ function itemMenu(p, e, i) {
   const win = paths => ({ t: t('winMenu'), i: 'system', on: async () => { await sh('menu', paths, e.shiftKey); visible().forEach(q => q.path && !q.renaming && q.load(false)); } });
   if (i < 0) {
     p.clearSel();
-    return menu([{ t: t('viewBtn'), i: S.view, sub: viewList() }, { t: t('refresh'), i: 'refresh', k: shown('refresh'), on: () => run('refresh') }, '-', { t: t('paste'), i: 'pasteI', k: shown('paste'), on: () => paste(p.path) }, { t: t('mkdir'), i: 'plus', k: shown('mkdir'), on: newFolder }, { t: t('undo'), i: 'undo', k: shown('undo'), on: () => jobs.undo() }, '-', { t: t('copyPath'), i: 'link', k: shown('copyPath'), on: copyPath }, { t: t('reveal'), i: 'files', on: () => call('reveal', { path: p.path }).catch(f => host.error(f)) }, { t: t('props'), i: 'settings', on: () => sh('properties', [p.path]) }, win([p.path])], x, y);
+    return menu([{ t: t('viewBtn'), i: S.view, sub: viewList() }, { t: t('refresh'), i: 'refresh', k: shown('refresh'), on: () => run('refresh') }, '-', { t: t('paste'), i: 'pasteI', k: shown('paste'), on: () => paste(p.path) }, { t: t('mkdir'), i: 'plus', k: shown('mkdir'), on: newFolder }, { t: t('undo'), i: 'undo', k: shown('undo'), off: !undos.n, on: () => jobs.undo() }, { t: t('redo'), i: 'redo', k: shown('redo'), off: !undos.redo, on: () => jobs.redo() }, '-', { t: t('copyPath'), i: 'link', k: shown('copyPath'), on: copyPath }, { t: t('reveal'), i: 'files', on: () => call('reveal', { path: p.path }).catch(f => host.error(f)) }, { t: t('props'), i: 'settings', on: () => sh('properties', [p.path]) }, win([p.path])], x, y);
   }
   if (!p.sel.has(p.vis[i].n)) p.pick(i); else { p.focus = i; p.paint(); }
   const v = p.paths(), one = v.length === 1, it = p.vis[i], dir = one && it.f & 1, o = other();
@@ -284,7 +331,10 @@ function itemMenu(p, e, i) {
 // ---- mouse: select, frame, drag
 function press(p, e) {
   if (e.target.closest('input,button') || !p.path) return;
-  const i = p.at(e.target), add_ = e.ctrlKey;
+  // A slow second click on the name of the one chosen item starts renaming it.
+  const now = performance.now(), i = p.at(e.target), add_ = e.ctrlKey, n0 = i >= 0 ? p.vis[i].n : '';
+  const again = i >= 0 && !add_ && !e.shiftKey && p.sel.size === 1 && p.sel.has(n0) && e.target.closest('.nm') && document.activeElement === p.list && now - woke > 400 && now - (p.pickedAt || 0) > 500;
+  if (i >= 0) p.pickedAt = now;
   p.list.focus({ preventScroll: true });
   if (e.button === 1) { if (i >= 0 && p.vis[i].f & 1) { e.preventDefault(); add(join(p.path, p.vis[i].n), {}); } return; }
   if (e.button !== 0) return;
@@ -303,13 +353,20 @@ function press(p, e) {
     if (!mode) { if (Math.hypot(m.clientX - x0, m.clientY - y0) < 5) return; try { p.list.setPointerCapture(e.pointerId); } catch { /* gone */ } mode = solid && p.sel.size ? dragging(p, p.paths()) : frame(p, x0, y0, add_); }
     mode.move(m);
   };
-  const stop = m => { off(); if (mode) mode.end(m); else if (late && m.type === 'pointerup') p.pick(i); };
+  const stop = m => { off(); if (mode) mode.end(m); else if (late && m.type === 'pointerup') p.pick(i); else if (again) slowRename(p, n0); };
   const key = k => { if (k.key === 'Escape' && mode) { k.preventDefault(); k.stopPropagation(); off(); mode.cancel(); } else mode?.key?.(k); };
   const lost = () => { off(); mode?.cancel(); };
   const off = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', stop); removeEventListener('pointercancel', lost); removeEventListener('keydown', key, true); removeEventListener('keyup', key, true); try { p.list.releasePointerCapture(e.pointerId); } catch { /* gone */ } };
   addEventListener('pointermove', move); addEventListener('pointerup', stop); addEventListener('pointercancel', lost); addEventListener('keydown', key, true); addEventListener('keyup', key, true);
   if (solid) p.letGo = off;
 }
+
+function slowRename(p, n) {
+  const off = () => { clearTimeout(h); for (const k of WAKE) removeEventListener(k, off, true); };
+  const h = setTimeout(() => { off(); if (p.sel.size === 1 && p.sel.has(n) && document.activeElement === p.list && !modal()) p.rename(n); }, 500);
+  for (const k of WAKE) addEventListener(k, off, true);
+}
+const WAKE = ['pointerdown', 'keydown', 'wheel', 'blur'];
 
 function frame(p, x0, y0, keep) {
   const r = p.list.getBoundingClientRect(), sy = p.list.scrollTop, old = keep ? new Set(p.sel) : new Set();

@@ -12,9 +12,9 @@ export async function start(op, src, dst) {
   if (!src.length) return;
   try { const id = await call('start', { op, src, dst }); kick(); return id; } catch (f) { toast(errText(f)); }
 }
-export async function undo() {
-  try { await call('undo'); kick(); } catch (f) { toast(errText(f)); }
-}
+async function back(cmd) { try { await call(cmd); kick(); } catch (f) { toast(errText(f)); } }
+export const undo = () => back('undo');
+export const redo = () => back('redo');
 const ctl = (id, action, more = {}) => call('job_ctl', { id, action, ...more }).catch(() => {});
 
 function kick() { active = Math.max(active, 1); if (!going) { going = true; tick(); } }
@@ -33,7 +33,7 @@ async function tick() {
 
 function title(j) {
   const n = j.count === 1 ? '\u2068' + base(j.first || '') + '\u2069' : countOf(j.count);
-  return j.op === 'undo' ? t('j_undo') : t('j_' + j.op, n, '\u2068' + base(j.dst || '') + '\u2069');
+  return j.op === 'undo' || j.op === 'redo' ? t('j_' + j.op) : t('j_' + j.op, n, '\u2068' + base(j.dst || '') + '\u2069');
 }
 function card(j) {
   let c = cards.get(j.id);
@@ -68,15 +68,19 @@ async function finish(j) {
     const list = () => dialog({ title: t('doneFail', count(j.fail_n)), wide: true, body: `<ul class="fails">${j.fails.map(f => `<li><b>${nm(base(f.path || ''), '')}</b><span>${esc(errText(f))}</span><small dir="ltr">${esc(f.path || '')}</small></li>`).join('')}</ul>`, buttons: [['ok', t('close'), 'main']] });
     if (j.fail_n === 1) toast(`${base(j.fails[0].path || '')}: ${errText(j.fails[0])}`); else toast(t('doneFail', count(j.fail_n)), [t('showList'), list]);
   } else if (j.status === 'cancelled') toast(t('cancelled'));
-  else if (j.op === 'trash') toast(t('trashed', j.count === 1 ? '\u2068' + base(j.first) + '\u2069' : count(j.count)), [t('undo'), undo]);
-  else if (j.op === 'undo') toast(t('undone'));
+  else if (j.op === 'trash') {
+    const n = j.count - j.gone - j.skipped, name = k => (j.count === 1 ? '\u2068' + base(j.first) + '\u2069' : count(k));
+    if (j.gone) toast(t('goneT', name(j.gone)));
+    if (n > 0) toast(t('trashed', name(n)), [t('undo'), undo], true);
+  } else if (j.op === 'undo') toast(t('undone'), [t('redo'), redo], true);
+  else if (j.op === 'redo') toast(t('redone'), [t('undo'), undo], true);
 }
 
 let line = Promise.resolve();
 function question(j) {
   asked.add(j.id);
   line = line.then(async () => {
-    const q = j.ask, a = await (q.kind === 'conflict' ? conflict(q) : q.kind === 'space' ? space(q) : problem(q));
+    const q = j.ask, a = await (q.kind === 'conflict' ? conflict(q) : q.kind === 'space' ? space(q) : q.kind === 'nobin' ? noBin(q) : problem(q));
     await ctl(j.id, a.v === 'cancel' ? 'cancel' : 'answer', { choice: a.v, all: a.checked });
     asked.delete(j.id);
   });
@@ -94,4 +98,5 @@ function conflict(q) {
 }
 const problem = q => dialog({ title: t('q_err'), body: `<p class="fn">${nm(base(q.fail.path || ''), '')}</p><p>${esc(errText(q.fail))}</p><p class="pth2" dir="ltr">${esc(q.fail.path)}</p>`, check: t('skipAll'), buttons: [['cancel', t('cancelOp'), 'start'], ['skip', t('skip')], ['retry', t('retry'), 'main']] })
   .then(a => ({ v: a.v, checked: a.v === 'skip' && a.checked }));
+const noBin = q => dialog({ title: t('q_nobin'), body: `<p class="fn">${nm(base(q.path), '')}</p><p>${esc(t('q_nobinT'))}</p><p class="pth2" dir="ltr">${esc(q.path)}</p>`, check: t('doRest'), focus: 'skip', buttons: [['cancel', t('cancelOp'), 'start'], ['skip', t('keepIt')], ['delete', t('delForever'), 'main danger']] });
 const space = q => dialog({ title: t('q_space'), body: `<p>${t('q_spaceT', bytes(q.need), bytes(q.free))}</p>`, buttons: [['go', t('goOn'), 'start'], ['cancel', t('cancelOp')], ['retry', t('retry'), 'main']] });

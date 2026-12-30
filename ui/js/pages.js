@@ -1,10 +1,10 @@
 import { t, setLang } from './i18n.js';
-import { $, $$, esc, el, ic } from './util.js';
+import { $, $$, esc, el, ic, logo } from './util.js';
 import { S, set, saveNow } from './store.js';
 import { DEFAULTS, keyOf, pretty, combo, setKey, resetKeys, actionFor } from './keys.js';
 import * as files from './files.js';
 
-export const VERSION = '0.1.0';
+export const VERSION = '0.1.1';
 export const TOOLS = { tools: ['rename', 'attr', 'zip', 'conv', 'sync', 'unlock'], space: ['size', 'dup', 'clean', 'empty'], system: ['info', 'drv', 'apps', 'boot', 'disk'], protect: ['vault', 'shred', 'undel', 'hash'] };
 
 const tool = k => (k === 'files' ? `<button class="tl" data-go="files"><b>${esc(t('t_files'))}</b><span>${esc(t('d_files'))}</span></button>` : `<div class="tl off"><b>${esc(t('t_' + k))}<em>${esc(t('soon'))}</em></b><span>${esc(t('d_' + k))}</span></div>`);
@@ -21,6 +21,7 @@ export function home(go) {
 }
 export const section = s => el(`<div class="page"><div class="wrap"><h1>${esc(t(s))}</h1><div class="tls big">${TOOLS[s].map(tool).join('')}</div></div></div>`);
 
+const COLORS = ['blue', 'violet', 'copper', 'graphite'];
 let part = 'general';
 export function settings(redraw) {
   const e = el(`<div class="page"><div class="wrap nar"><h1>${esc(t('settings'))}</h1><div class="stabs" role="tablist">${['general', 'files', 'keys', 'about'].map(k => `<button role="tab" data-k="${k}" aria-selected="${k === part}">${esc(t(k))}</button>`).join('')}</div><div class="sb"></div></div></div>`);
@@ -35,9 +36,12 @@ export function settings(redraw) {
   if (part === 'general') {
     seg(t('lang'), 'lang', [['ar', 'العربية'], ['en', 'English']], () => { setLang(S.lang); redraw(); });
     seg(t('theme'), 'theme', [['auto', t('auto')], ['light', t('light')], ['dark', t('dark')]], theme);
+    const c = el(`<div class="set"><span>${esc(t('color'))}</span><div class="dots" role="radiogroup" aria-label="${esc(t('color'))}">${COLORS.map(k => `<button role="radio" data-c="${k}" data-color="${k}" aria-checked="${S.color === k}" aria-label="${esc(t(k))}" data-tip="${esc(t(k))}"></button>`).join('')}</div></div>`);
+    for (const b of $$('button', c)) b.onclick = () => { set({ color: b.dataset.c }); $$('button', c).forEach(x => x.setAttribute('aria-checked', x === b)); theme(); };
+    box.append(c);
     seg(t('atStart'), 'start', [['pc', t('pc')], ['last', t('lastTabs')]]);
-  } else if (part === 'files') { tick('foldersFirst', t('foldersFirst')); tick('ext', t('showExt')); tick('hidden', t('hidden')); tick('askTrash', t('askTrash')); } else if (part === 'keys') keysPage(box);
-  else box.append(el(`<div class="abt"><img src="icon.svg" alt="" width="84" height="84"><div><h2>ToolDeck</h2><p>${esc(t('aboutT'))}</p><p>${esc(t('version', VERSION))}</p><p dir="ltr">© QasimMGM</p></div><p class="os">${esc(t('openSrc'))}: <bdi dir="ltr">Tauri, windows-rs, trash-rs, encoding_rs (MIT / Apache 2.0), PDF.js (Apache 2.0), IBM Plex Sans Arabic (OFL 1.1)</bdi></p></div>`));
+  } else if (part === 'files') { tick('foldersFirst', t('foldersFirst')); tick('ext', t('showExt')); tick('hidden', t('hidden')); tick('dirSize', t('dirSize')); tick('askTrash', t('askTrash')); } else if (part === 'keys') keysPage(box);
+  else box.append(el(`<div class="abt">${logo(92)}<div><h2>ToolDeck</h2><p>${esc(t('aboutT'))}</p><p>${esc(t('version', VERSION))}</p><p dir="ltr">© QasimMGM</p></div><p class="os">${esc(t('openSrc'))}: <bdi dir="ltr">Tauri, windows-rs, trash-rs, encoding_rs (MIT / Apache 2.0), PDF.js (Apache 2.0), IBM Plex Sans Arabic (OFL 1.1)</bdi></p></div>`));
   return e;
 }
 function keysPage(box) {
@@ -58,6 +62,6 @@ function keysPage(box) {
   };
 }
 const dark = matchMedia('(prefers-color-scheme: dark)');
-export function theme() { document.documentElement.dataset.theme = S.theme === 'auto' ? (dark.matches ? 'dark' : 'light') : S.theme; }
+export function theme() { document.documentElement.dataset.theme = S.theme === 'auto' ? (dark.matches ? 'dark' : 'light') : S.theme; document.documentElement.dataset.color = COLORS.includes(S.color) ? S.color : 'blue'; }
 dark.onchange = theme;
 export { saveNow };

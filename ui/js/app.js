@@ -1,5 +1,5 @@
 import { t, setLang } from './i18n.js';
-import { $, $$, esc, el, ic } from './util.js';
+import { $, $$, esc, el, ic, logo } from './util.js';
 import { win, startPath } from './platform.js';
 import * as store from './store.js';
 import { actionFor, combo, shown } from './keys.js';
@@ -9,19 +9,23 @@ import * as jobs from './jobs.js';
 import { menuOpen, menuKey, modal, dialog, toast, tipped } from './ui.js';
 
 const RAIL = ['home', 'files', 'tools', 'space', 'system', 'protect'];
-let sec = '', fileRoot;
+let sec = '', before = 'files', fileRoot;
 
 function go(s) {
   if (s === sec) return;
+  if (sec && sec !== 'settings') before = sec;
   sec = s;
   $('#main').replaceChildren(s === 'files' ? fileRoot : s === 'home' ? pages.home(openFiles) : s === 'settings' ? pages.settings(redraw) : pages.section(s));
   for (const b of $$('#rail button')) b.setAttribute('aria-current', b.dataset.s === s ? 'page' : 'false');
   if (s !== 'files') { files.drawTabs(); win.title(t(s) + ' - ToolDeck'); }
 }
+/** The settings button works both ways: the second press returns to where you were. */
+const settings = () => (sec !== 'settings' ? go('settings') : before === 'files' ? openFiles() : go(before));
 const openFiles = () => files.select(files.current());
 function chrome() {
   $('#rail').innerHTML = RAIL.map(s => `<button data-s="${s}" aria-current="${s === sec ? 'page' : 'false'}">${ic(s, 22)}<span>${esc(t(s))}</span></button>`).join('') + `<span class="grow"></span><button data-s="settings" aria-current="${sec === 'settings' ? 'page' : 'false'}">${ic('settings', 22)}<span>${esc(t('settings'))}</span></button>`;
-  for (const b of $$('#rail button')) b.onclick = () => (b.dataset.s === 'files' ? openFiles() : go(b.dataset.s));
+  for (const b of $$('#rail button')) b.onclick = () => (b.dataset.s === 'files' ? openFiles() : b.dataset.s === 'settings' ? settings() : go(b.dataset.s));
+  $('#logo').innerHTML = logo(23);
   $('#newtab').innerHTML = ic('plus', 17); tipped($('#newtab'), t('newTab') + ' ' + shown('newTab')); $('#newtab').onclick = () => files.add();
   $('#wmin').innerHTML = ic('min', 16); $('#wclose').innerHTML = ic('x', 16);
   $('#wmin').setAttribute('aria-label', t('min')); $('#wmax').setAttribute('aria-label', t('max')); $('#wclose').setAttribute('aria-label', t('close'));
@@ -63,7 +67,7 @@ addEventListener('keydown', e => {
   if (/^(F3|F5|F7|Ctrl\+(KeyR|KeyP|KeyF|KeyG|KeyJ|KeyU|KeyS|KeyO|KeyN|KeyT|KeyW|Shift\+KeyR|Shift\+KeyI|Equal|Minus|Digit0|Tab|Shift\+Tab))$/.test(c)) e.preventDefault();
   if (modal()) return;
   if (typing && !/^(newTab|closeTab|nextTab|prevTab|refresh)$/.test(a || '')) return;
-  if (a === 'settings') { e.preventDefault(); go('settings'); return; }
+  if (a === 'settings') { e.preventDefault(); settings(); return; }
   if (sec !== 'files') { if (/^(newTab|closeTab|nextTab|prevTab)$/.test(a || '')) { e.preventDefault(); a === 'newTab' ? files.add() : openFiles(); } return; }
   if (a) {
     // Tab moves to the other pane only when there is one and the list has the focus.

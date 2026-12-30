@@ -3,6 +3,7 @@ import { $, esc, el, ic, crumbs, parent, base, join, cleanPath, kindOf, extOf, t
 import { call, thumbUrl, iconUrl, fileUrl } from './platform.js';
 import { S, save } from './store.js';
 import { shown } from './keys.js';
+import { Sizes, sizeText } from './sizes.js';
 
 const HEAD = 34;
 const GRID = { icons: { w: 118, h: 112, px: 48 }, thumbs: { w: 192, h: 186, px: 128 } };
@@ -16,6 +17,7 @@ export class Pane {
     this.path = path; this.items = []; this.vis = []; this.rows = []; this.off = [0];
     this.sel = new Set(); this.focus = -1; this.anchor = -1; this.hist = [path]; this.hi = 0; this.scrolls = {};
     this.q = ''; this.err = null; this.stamp = 0; this.busy = false; this.seq = 0; this.live = new Map();
+    this.z = {}; this.sizes = new Sizes((z, done) => this.gotSizes(z, done));
     this.el = el(`<section class="pane" tabindex="-1"><div class="ptop"></div><div class="phead"></div><div class="plist" tabindex="0" data-drop="here"><div class="pin"></div></div></section>`);
     this.top = $('.ptop', this.el); this.head = $('.phead', this.el); this.list = $('.plist', this.el); this.inn = $('.pin', this.el);
     this.list.addEventListener('scroll', () => { this.scrolls[this.path] = this.list.scrollTop; this.paint(); }, { passive: true });
@@ -113,7 +115,7 @@ export class Pane {
     if (!keep) { this.hist = [...this.hist.slice(0, this.hi + 1), path]; this.hi = this.hist.length - 1; }
     this.q = ''; this.fin.value = '';
     this.path = path; this.sel.clear(); this.focus = this.anchor = -1;
-    this.items = []; this.err = null;
+    this.items = []; this.err = null; this.z = {}; this.sizes.want([]);
     this.drawAddr(); this.drawHead(); this.host.change(this, 'path');
     await this.load(true);
     if (select) this.selectNames(select);
@@ -127,7 +129,8 @@ export class Pane {
   }
   goUp() { if (this.path) { const from = this.path; return this.nav(parent(from), { select: [base(from)] }); } }
 
-  async load(fresh) {
+  /** fresh: a new folder. again: the user asked for a refresh, so sizes are counted again too. */
+  async load(fresh, again) {
     const seq = ++this.seq, path = this.path;
     if (!path) { this.pc = await this.host.pcData(fresh); if (seq === this.seq) { this.items = []; this.build(); this.host.change(this, 'list'); } return; }
     if (fresh) { this.busy = true; this.waitT = setTimeout(() => { if (seq === this.seq && this.busy) this.build(); }, 250); }
@@ -141,8 +144,25 @@ export class Pane {
     this.busy = false; clearTimeout(this.waitT);
     this.build();
     if (fresh) { this.list.scrollTop = this.scrolls[path] || 0; this.paint(); }
+    this.wantSizes(again);
     this.host.change(this, 'list');
   }
+  // ---- folder sizes
+  wantSizes(again) {
+    const on = this.path && !this.err && S.dirSize && (S.view === 'details' || S.sort === 'size') && !this.host.slow(this.path);
+    if (!on) this.z = {};
+    this.sizes.want(on ? (this.q ? this.items : this.vis).filter(i => (i.f & 9) === 1).map(i => join(this.path, i.n)) : [], again);
+  }
+  zOf(it) { return it.f & 1 ? this.z[join(this.path, it.n)] : null; }
+  gotSizes(z, done) {
+    this.z = z;
+    if (this.renaming) return;
+    // Rows move to their places once, when everything is known, not while the numbers run.
+    if (done && S.sort === 'size') this.build();
+    else for (const [i, e] of this.live) { const c = typeof i === 'number' && this.vis[i].f & 1 && $('.c1', e); if (c) this.sizeCell(c, this.vis[i]); }
+    if (this.selected().some(i => i.f & 1)) this.host.change(this, 'sizes');
+  }
+  sizeCell(c, it) { const z = this.zOf(it); c.textContent = sizeText(z); c.classList.toggle('cnt', !!z && !z[4]); }
   /** Asks the disk whether the folder changed; cheap, so it can run often. */
   async poll() {
     if (!this.path || this.busy || this.renaming || this.polling) return;
@@ -159,8 +179,10 @@ export class Pane {
     this.total = v.length;
     if (q) v = v.filter(i => i.n.toLowerCase().includes(q));
     else if (S.hidden) v = v.slice();
+    const fo = this.vis[this.focus]?.n, an = this.vis[this.anchor]?.n;
+    if (S.sort === 'size') for (const i of v) i.z = i.f & 1 ? this.zOf(i)?.[0] || 0 : i.s;
     const byName = (a, b) => compare(a.n, b.n);
-    const key = { name: byName, size: (a, b) => a.s - b.s || byName(a, b), type: (a, b) => compare(extOf(a.n), extOf(b.n)) || byName(a, b), date: (a, b) => a.m - b.m || byName(a, b) }[S.sort];
+    const key = { name: byName, size: (a, b) => a.z - b.z || byName(a, b), type: (a, b) => compare(extOf(a.n), extOf(b.n)) || byName(a, b), date: (a, b) => a.m - b.m || byName(a, b) }[S.sort];
     const dir = S.desc ? -1 : 1;
     const g = S.group !== 'none' ? groupers[S.group]() : null;
     if (g) for (const i of v) i.g = g.of(i);
@@ -168,7 +190,7 @@ export class Pane {
     this.vis = v; this.grouper = g;
     this.index = new Map(v.map((i, k) => [i.n, k]));
     for (const n of this.sel) if (!this.index.has(n)) this.sel.delete(n);
-    if (this.focus >= v.length) this.focus = v.length - 1;
+    this.focus = this.index.get(fo) ?? Math.min(this.focus, v.length - 1); this.anchor = this.index.get(an) ?? Math.min(this.anchor, v.length - 1);
     this.live.forEach(e => e.remove()); this.live.clear();
     this.layout(); this.paint();
   }
@@ -251,6 +273,7 @@ export class Pane {
       const x = c * g.w + (this.w - 16 - this.per * g.w) / 2 * 0 + 8;
       e = el(`<div class="cell ${dim}" ${attr} style="top:${top}px;inset-inline-start:${x}px;width:${g.w - 6}px;height:${g.h - 6}px"><div class="pic" style="height:${g.px + 8}px">${pic}${link}</div>${nm(this.shownName(it), 'nm two')}</div>`);
     }
+    if (!g && dir) this.sizeCell($('.c1', e), it);
     const img = $('img', e);
     if (img) img.onerror = () => {
       if (img.classList.contains('th') && webImage(it.n) && it.s < 25e6 && !img.dataset.f) { img.dataset.f = 1; img.src = fileUrl(join(this.path, it.n), it.m); return; }
@@ -278,6 +301,8 @@ export class Pane {
     }
     this.focus = i; this.show(i); this.changed();
   }
+  /** The card (drive or folder) chosen on the This PC page. */
+  pickPc(path) { this.pcSel = path; for (const b of this.list.querySelectorAll('.pcd')) b.classList.toggle('on', b.dataset.path === path); }
   clearSel() { if (this.sel.size) { this.sel.clear(); this.changed(); } }
   selectNames(names) {
     this.sel.clear();
@@ -328,15 +353,17 @@ export class Pane {
     const i = name !== undefined ? this.index.get(name) : this.focus;
     if (i === undefined || i < 0 || this.renaming) return;
     this.pick(i); const e = this.live.get(i); if (!e) return;
-    const it = this.vis[i], old = it.n, lab = $('.nm', e);
+    const it = this.vis[i], old = it.n, x = it.f & 1 ? '' : extOf(old), hid = !S.ext && x ? old.slice(-x.length - 1) : '', lab = $('.nm', e);
     const inp = el(`<input class="rn" dir="auto" spellcheck="false" aria-label="${esc(t('rename'))}">`);
-    inp.value = old; lab.replaceWith(inp); this.renaming = true; e.classList.add('rnm');
+    // With extensions hidden the box shows the name alone, and the extension stays as it is.
+    inp.value = hid ? old.slice(0, -hid.length) : old; lab.replaceWith(inp); this.renaming = true; e.classList.add('rnm');
     inp.focus();
-    const x = extOf(old); inp.setSelectionRange(0, x && !(it.f & 1) ? old.length - x.length - 1 : old.length);
+    inp.setSelectionRange(0, x ? old.length - x.length - 1 : old.length);
     let over = false;
     const end = async ok => {
       if (over) return; over = true;
-      const v = inp.value.trim();
+      let v = inp.value.trim();
+      if (v && hid && !v.toLowerCase().endsWith(hid.toLowerCase())) v += hid;
       if (ok && v && v !== old) {
         try { await call('rename', { path: join(this.path, old), name: v }); this.renaming = false; await this.load(false); this.selectNames([v]); this.host.after(); this.list.focus(); return; } catch (f) { this.host.error(f, old); }
       }
@@ -349,7 +376,7 @@ export class Pane {
   status() {
     if (!this.path) return '';
     const n = this.sel.size;
-    if (n) { const v = this.selected(), files = v.filter(i => !(i.f & 1)), s = files.reduce((a, i) => a + i.s, 0); return `<b>${esc(t('selN', count(n)))}</b>${files.length ? ` <span>${bytes(s)}</span>` : ''}`; }
+    if (n) { const v = this.selected(), files = v.filter(i => !(i.f & 1)), z = v.map(i => this.zOf(i)), all = v.every((i, k) => !(i.f & 1) || z[k]?.[4]), s = files.reduce((a, i) => a + i.s, 0) + (all ? z.reduce((a, k) => a + (k?.[0] || 0), 0) : 0); return `<b>${esc(t('selN', count(n)))}</b>${files.length || all ? ` <span>${bytes(s)}</span>` : ''}`; }
     return this.q ? esc(t('filtered', num(this.vis.length), count(this.total))) : esc(count(this.vis.length));
   }
 }

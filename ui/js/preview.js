@@ -1,6 +1,9 @@
 import { t, errText } from './i18n.js';
-import { $, esc, el, ic, bytes, when, typeText, kindOf, extOf, nm, webImage, webVideo, webAudio, isText, folderSvg, fileSvg, clock, ltr, backIcon, fwdIcon } from './util.js';
+import { $, esc, el, ic, bytes, when, typeText, kindOf, extOf, nm, webImage, webVideo, webAudio, isText, isOffice, folderSvg, fileSvg, clock, ltr, backIcon, fwdIcon } from './util.js';
+import { movable } from './ui.js';
 import { call, fileUrl, thumbUrl } from './platform.js';
+import { Sizes, sizeText } from './sizes.js';
+import { font } from './fonts.js';
 
 let pdfjs;
 async function pdfLib() {
@@ -20,8 +23,26 @@ export function show(box, path, it, { big = false, info = () => {} } = {}) {
     i.onerror = () => put(el(`<div class="pno">${fileSvg(96)}</div>`));
     put(i);
   };
-  if (it.f & 1) put(el(`<div class="pno">${folderSvg(big ? 160 : 96)}</div>`));
-  else if (webImage(it.n)) {
+  const say = (text, icon = fileSvg(big ? 96 : 72)) => put(el(`<div class="pno">${icon}<span>${esc(text)}</span></div>`));
+  if (it.f & 1) {
+    put(el(`<div class="pno">${folderSvg(big ? 160 : 96)}</div>`));
+    if (!(it.f & 8)) {
+      const s = new Sizes(z => { z = z[path]; if (z && !dead) { const n = i => ltr(z[i].toLocaleString('en-US') + (z[4] ? '' : '…')); info('size', sizeText(z) + (z[4] ? '' : '…')); info('filesN', n(1)); info('dirsN', n(2)); } });
+      s.want([path]); clean = () => s.want([]);
+    }
+  }
+  else if (kindOf(it.n) === 'font') font(box, path, it, big, info, () => dead, thumb);
+  else if (isOffice(it.n)) {
+    say(t('officeWait'));
+    // Office starts only when the user stays on the file.
+    const h = setTimeout(async () => {
+      try {
+        const p = await call('office_pdf', { path });
+        if (!dead) clean = pdf(box, p, it, big, info, () => dead);
+      } catch (f) { if (!dead) say(errText(f)); }
+    }, big ? 150 : 700);
+    clean = () => clearTimeout(h);
+  } else if (webImage(it.n)) {
     const i = el(`<img class="pimg" draggable="false" alt="" src="${esc(fileUrl(path, it.m))}">`);
     i.onload = () => info('dims', ltr(`${i.naturalWidth} × ${i.naturalHeight}`));
     i.onerror = thumb;
@@ -108,7 +129,7 @@ function zoomable(box, img) {
 // ---- side panel
 export class Panel {
   constructor() { this.el = el('<aside class="pvw"></aside>'); this.key = ''; this.clean = () => {}; }
-  drop() { this.clean(); this.clean = () => {}; this.key = ''; }
+  drop() { this.clean(); this.clean = () => {}; this.key = ''; this.dir = false; }
   update(pane, force) {
     const v = pane.path ? pane.selected() : [];
     const key = v.length === 1 ? pane.path + '|' + v[0].n + '|' + v[0].m + v[0].s : 'n' + v.length + (v.length ? v.reduce((a, i) => a + i.s, 0) : '');
@@ -119,9 +140,9 @@ export class Panel {
       this.el.innerHTML = `<div class="pbox"><div class="pno">${v.length ? fileSvg(80) : ic('files', 48)}</div></div>` + (v.length ? `<div class="pn">${pane.status()}</div>` : `<div class="ph">${esc(t('noSel'))}</div>`);
       return;
     }
-    const it = v[0], path = pane.paths()[0];
+    const it = v[0], path = pane.paths()[0]; this.dir = !!(it.f & 1);
     this.el.innerHTML = `<div class="pbox"></div><div class="pn">${nm(it.n, '')}</div><dl></dl>${it.f & 1 ? '' : `<div class="ph">${esc(t('spaceHint'))}</div>`}`;
-    const dl = $('dl', this.el), add = (k, x) => dl.append(el(`<div><dt>${esc(t(k))}</dt><dd>${x}</dd></div>`));
+    const dl = $('dl', this.el), rows = {}, add = (k, x) => { if (rows[k]) rows[k].innerHTML = x; else { const r = el(`<div><dt>${esc(t(k))}</dt><dd>${x}</dd></div>`); rows[k] = r.lastChild; dl.append(r); } };
     add('type', esc(typeText(it))); if (!(it.f & 1)) add('size', bytes(it.s)); add('date', esc(when(it.m, true)));
     this.clean = show($('.pbox', this.el), path, it, { info: (k, x) => { if (this.key === key) add(k, esc(x)); } });
   }
@@ -132,7 +153,7 @@ export class Look {
   constructor(pane, onOpen) {
     this.pane = pane; this.clean = () => {};
     this.el = el(`<div id="look" role="dialog" aria-modal="true" aria-label="${esc(t('look'))}" tabindex="-1"><div class="lw"><header><span class="lt"></span><span class="li"></span><span class="grow"></span><button class="btn lo">${esc(t('open'))}</button><button class="ib lx" aria-label="${esc(t('close'))}">${ic('x', 18)}</button></header><div class="lb"></div></div></div>`);
-    document.body.append(this.el);
+    document.body.append(this.el); movable($('.lw', this.el), $('header', this.el));
     $('.lx', this.el).onclick = () => this.close();
     $('.lo', this.el).onclick = () => { const p = this.it; this.close(); onOpen(p); };
     this.el.onpointerdown = e => { if (e.target === this.el) this.close(); };
@@ -152,9 +173,9 @@ export class Look {
     this.clean();
     const p = this.pane, it = (this.it = p.vis[p.focus]); if (!it) return this.close();
     $('.lt', this.el).innerHTML = nm(it.n, '');
-    const li = $('.li', this.el); li.innerHTML = it.f & 1 ? esc(t('folder')) : bytes(it.s);
+    const li = $('.li', this.el); li.innerHTML = it.f & 1 ? esc(t('folder')) : bytes(it.s); const more = {};
     const b = $('.lb', this.el); b.className = 'lb'; b.innerHTML = '';
-    this.clean = show(b, p.paths()[0], it, { big: true, info: (k, x) => (li.innerHTML += ' · ' + (k === 'pages' ? esc(t(k)) + ' ' : '') + esc(x)) });
+    this.clean = show(b, p.paths()[0], it, { big: true, info: (k, x) => { if (!more[k]) li.append(' · ', (more[k] = el('<span></span>'))); more[k].textContent = (/^(pages|filesN|dirsN)$/.test(k) ? t(k) + ' ' : '') + x; } });
     if (!this.el.contains(document.activeElement)) this.el.focus();
   }
   close() { this.clean(); this.el.remove(); this.pane.list.focus(); this.onclose?.(); }

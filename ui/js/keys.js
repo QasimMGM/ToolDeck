@@ -3,8 +3,8 @@ import { S, save } from './store.js';
 export const DEFAULTS = {
   back: 'Alt+ArrowLeft', forward: 'Alt+ArrowRight', up: 'Backspace', refresh: 'F5', address: 'Ctrl+KeyL', filter: 'Ctrl+KeyF',
   newTab: 'Ctrl+KeyT', closeTab: 'Ctrl+KeyW', nextTab: 'Ctrl+Tab', prevTab: 'Ctrl+Shift+Tab', split: 'F3', switchPane: 'Tab', pane: 'Alt+KeyP',
-  look: 'Space', copy: 'Ctrl+KeyC', cut: 'Ctrl+KeyX', paste: 'Ctrl+KeyV', toOther: 'F7', moveOther: 'F8', undo: 'Ctrl+KeyZ',
-  rename: 'F2', mkdir: 'Ctrl+Shift+KeyN', del: 'Delete', delForever: 'Shift+Delete', selectAll: 'Ctrl+KeyA', invert: 'Ctrl+KeyI', copyPath: 'Ctrl+Shift+KeyC', props: 'Alt+Enter',
+  look: 'Space', copy: 'Ctrl+KeyC', cut: 'Ctrl+KeyX', paste: 'Ctrl+KeyV', toOther: 'F7', moveOther: 'F8', undo: 'Ctrl+KeyZ', redo: 'Ctrl+KeyY',
+  rename: 'F2', mkdir: 'Ctrl+Shift+KeyN', del: 'Delete', delForever: 'Shift+Delete', selectAll: 'Ctrl+KeyA', selectNone: 'Ctrl+Shift+KeyA', invert: 'Ctrl+KeyI', copyPath: 'Ctrl+Shift+KeyC', props: 'Alt+Enter',
   v_details: 'Ctrl+Digit1', v_icons: 'Ctrl+Digit2', v_thumbs: 'Ctrl+Digit3', hidden: 'Ctrl+KeyH', settings: 'Ctrl+Comma',
 };
 export const keyOf = a => (a in S.keys ? S.keys[a] : DEFAULTS[a]) || '';

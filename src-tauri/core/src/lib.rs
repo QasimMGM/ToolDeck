@@ -5,9 +5,11 @@ pub mod err;
 pub mod fsutil;
 pub mod jobs;
 pub mod list;
+pub mod office;
 pub mod places;
 pub mod serve;
 pub mod settings;
+pub mod sizes;
 pub mod text;
 #[cfg(windows)]
 pub mod win;
@@ -20,6 +22,8 @@ use std::sync::Arc;
 pub struct Engine {
     pub jobs: Arc<jobs::Jobs>,
     pub config_dir: PathBuf,
+    pub sizes: Arc<sizes::Sizes>,
+    pub office: office::Office,
 }
 
 fn s<'a>(a: &'a Value, k: &str) -> Res<&'a str> {
@@ -34,7 +38,9 @@ impl Engine {
     pub fn new(config_dir: PathBuf) -> Self {
         #[cfg(windows)]
         win::quiet_drives();
-        Engine { jobs: jobs::Jobs::new(), config_dir }
+        let sizes = sizes::Sizes::new();
+        let cache = if cfg!(feature = "faketrash") { None } else { dirs::cache_dir() }.map_or_else(|| config_dir.join("preview"), |d| d.join("ToolDeck").join("preview"));
+        Engine { jobs: jobs::Jobs::new(sizes.clone()), config_dir, sizes, office: office::Office::new(cache) }
     }
 
     /// One door for all commands. Returns JSON text.
@@ -68,6 +74,14 @@ impl Engine {
                 Value::Null
             }
             "undo" => json!(self.jobs.undo()?),
+            "redo" => json!(self.jobs.redo()?),
+            "sizes_want" => {
+                let owner = a.get("owner").and_then(|v| v.as_u64()).unwrap_or(0);
+                self.sizes.want(owner, paths(a, "paths")?, a.get("fresh").and_then(|v| v.as_bool()).unwrap_or(false));
+                Value::Null
+            }
+            "sizes_get" => self.sizes.get(a.get("owner").and_then(|v| v.as_u64()).unwrap_or(0)),
+            "office_pdf" => json!(self.office.pdf(Path::new(s(a, "path")?))?.to_string_lossy()),
             "undo_info" => self.jobs.undo_info(),
             "settings_load" => settings::load(&self.config_dir),
             "settings_save" => {

@@ -362,3 +362,111 @@ fn clipboard_files() {
     let c = b.call("clip_get", json!({}));
     assert_eq!((c["cut"].clone(), c["paths"][0].clone()), (json!(true), json!(b.p("نص.txt"))));
 }
+
+#[test]
+fn redo_follows_undo() {
+    let b = Box_::new();
+    b.put("a/d/1.txt", "a1");
+    b.put("a/d/sub/2.txt", "a2");
+    b.put("b/d/sub/9.txt", "b9");
+    b.put("a/x.txt", "x");
+    let redo = || {
+        let id = b.call("redo", json!({})).as_u64().unwrap();
+        let j = b.end(id, &[]);
+        assert_eq!(j["fail_n"], 0, "{j}");
+    };
+    let state = || (b.tree("a"), b.tree("b"));
+    let mut steps = vec![state()];
+    b.go("move", &["a/d"], "b", &[]);
+    steps.push(state());
+    b.go("copy", &["b/d"], "a", &[]);
+    steps.push(state());
+    b.go("trash", &["a/x.txt", "b/d"], "", &[]);
+    steps.push(state());
+    b.call("rename", json!({ "path": b.p("a/d"), "name": "z" }));
+    steps.push(state());
+    b.call("mkdir", json!({ "dir": b.p("a"), "name": "n" }));
+    steps.push(state());
+    for _ in 0..2 {
+        for i in (0..steps.len() - 1).rev() {
+            let j = b.undo();
+            assert_eq!((j["fail_n"].clone(), state()), (json!(0), steps[i].clone()), "undo to {i}");
+        }
+        assert_eq!(b.code("undo", json!({})), "noundo");
+        for (i, s) in steps.iter().enumerate().skip(1) {
+            redo();
+            assert_eq!(&state(), s, "redo to {i}");
+        }
+        assert_eq!(b.code("redo", json!({})), "noredo");
+    }
+    b.undo();
+    b.call("mkdir", json!({ "dir": b.p("a"), "name": "new" }));
+    assert_eq!(b.code("redo", json!({})), "noredo");
+}
+
+#[test]
+fn redo_does_not_touch_a_strange_file() {
+    let b = Box_::new();
+    b.put("a/1.txt", "old");
+    b.go("trash", &["a/1.txt"], "", &[]);
+    b.put("a/1.txt", "mine");
+    // The name is taken again: nothing is restored, and the new file is left alone after a redo too.
+    let j = b.undo();
+    assert_eq!(j["fails"][0]["code"], "exists", "{j}");
+    assert_eq!(b.code("redo", json!({})), "noredo");
+    assert_eq!(b.get("a/1.txt"), "mine");
+}
+
+/// `nobin` in a path plays a drive without a Recycle Bin (only in this test build).
+#[cfg(feature = "faketrash")]
+#[test]
+fn no_bin_offers_permanent_delete() {
+    let b = Box_::new();
+    for f in ["1.txt", "2.txt", "d/3.txt", "d/e/4.txt", "5.txt"] {
+        b.put(&format!("nobin/{f}"), "x");
+    }
+    let j = b.go("trash", &["nobin/1.txt", "nobin/2.txt", "nobin/d", "nobin/5.txt"], "", &[("skip", false), ("delete", true)]);
+    assert_eq!((b.tree("nobin"), j["gone"].clone(), j["skipped"].clone(), j["fail_n"].clone()), (vec!["1.txt".into()], json!(3), json!(1), json!(0)));
+    assert_eq!(b.call("undo_info", json!({}))["n"], 0);
+    let j = b.go("trash", &["nobin/1.txt"], "", &[("cancel", false)]);
+    assert_eq!((j["status"].clone(), b.has("nobin/1.txt")), (json!("cancelled"), true));
+}
+
+#[test]
+fn folder_sizes() {
+    let b = Box_::new();
+    b.put("a/1.txt", "12345");
+    b.put("a/d/2.txt", "123");
+    fs::create_dir_all(b.p("a/d/empty")).unwrap();
+    b.put("c/x", "1");
+    let ask = |fresh: bool| {
+        b.call("sizes_want", json!({ "owner": 1, "paths": [b.p("a"), b.p("c")], "fresh": fresh }));
+        let t = Instant::now();
+        loop {
+            let r = b.call("sizes_get", json!({ "owner": 1 }));
+            if r["left"] == 0 {
+                return r["sizes"][b.p("a").to_string_lossy().as_ref()].clone();
+            }
+            assert!(t.elapsed() < Duration::from_secs(10), "{r}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    };
+    assert_eq!(ask(false), json!([8, 2, 2, 0, true]));
+    b.put("a/3.txt", "1");
+    assert_eq!(ask(false), json!([8, 2, 2, 0, true])); // remembered for a while
+    assert_eq!(ask(true), json!([9, 3, 2, 0, true]));
+    b.go("copy", &["a/3.txt"], "a", &[]);
+    assert_eq!(ask(false), json!([10, 4, 2, 0, true])); // our own changes count at once
+    b.call("sizes_want", json!({ "owner": 1, "paths": [] }));
+    assert_eq!(b.call("sizes_get", json!({ "owner": 1 }))["sizes"], json!({}));
+}
+
+#[test]
+fn office_without_office() {
+    let b = Box_::new();
+    b.put("a.txt", "x");
+    assert_eq!(b.code("office_pdf", json!({ "path": b.p("a.txt") })), "args");
+    assert_eq!(b.code("office_pdf", json!({ "path": b.p("none.docx") })), "notfound");
+    fs::write(b.p("locked.xlsx"), b"\xD0\xCF\x11\xE0....").unwrap();
+    assert_eq!(b.code("office_pdf", json!({ "path": b.p("locked.xlsx") })), "previewlocked");
+}

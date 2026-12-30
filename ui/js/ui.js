@@ -55,9 +55,25 @@ export function menuKey(e) {
   e.preventDefault(); e.stopPropagation();
 }
 
+/** Lets `box` be moved by dragging `handle`; its title never leaves the window. */
+export function movable(box, handle) {
+  let x = 0, y = 0;
+  handle.classList.add('mv');
+  handle.addEventListener('pointerdown', e => {
+    if (e.button || e.target.closest('button')) return;
+    const r = box.getBoundingClientRect(), h = handle.offsetHeight, x0 = e.clientX, y0 = e.clientY, sx = x, sy = y;
+    handle.setPointerCapture(e.pointerId);
+    handle.onpointermove = m => {
+      const dx = clamp(m.clientX - x0, 90 - r.right, innerWidth - 90 - r.left), dy = clamp(m.clientY - y0, -r.top, innerHeight - h - r.top);
+      x = sx + dx; y = sy + dy; box.style.transform = `translate(${x}px,${y}px)`;
+    };
+    handle.onpointerup = handle.onpointercancel = () => { handle.onpointermove = null; };
+  });
+}
+
 // ---- dialogs. No X in the corner: each has its own closing button.
-/** buttons: [[value, text, 'main'|'danger'|'start'?]]. Resolves to {v, checked}. Esc gives `esc`. */
-export function dialog({ title, body = '', buttons, check, esc: escV = 'cancel', wide }) {
+/** buttons: [[value, text, 'main'|'danger'|'start'?]]. Resolves to {v, checked}. Esc gives `esc`; `focus` is the button that Enter presses. */
+export function dialog({ title, body = '', buttons, check, esc: escV = 'cancel', wide, focus }) {
   return new Promise(res => {
     const back = document.activeElement;
     const d = el(`<div class="veil"><div class="dlg ${wide ? 'wide' : ''}" role="dialog" aria-modal="true" aria-label="${esc(title)}"><h2>${esc(title)}</h2><div class="db">${body}</div>
@@ -66,10 +82,12 @@ export function dialog({ title, body = '', buttons, check, esc: escV = 'cancel',
     const end = v => { const checked = !!$('.chk input', d)?.checked; d.remove(); back?.focus?.(); res({ v, checked }); };
     for (const [v, text, cls = ''] of buttons) {
       const b = el(`<button class="btn ${cls}">${esc(text)}</button>`);
-      b.onclick = () => end(v);
+      b.onclick = () => end(v); b.dataset.v = v;
       f.append(b);
       if (cls === 'start') f.append(el('<span class="grow"></span>'));
     }
+    // A press on the title or the text must not take the keyboard away from the buttons.
+    d.addEventListener('mousedown', e => { if (!e.target.closest('button,input')) e.preventDefault(); });
     d.addEventListener('keydown', e => {
       if (e.key === 'Escape') { e.preventDefault(); end(escV); }
       if (e.key === 'Tab') {
@@ -79,13 +97,16 @@ export function dialog({ title, body = '', buttons, check, esc: escV = 'cancel',
       e.stopPropagation();
     });
     document.body.append(d);
-    ($('.main', f) || $('.btn', f)).focus();
+    movable($('.dlg', d), $('h2', d));
+    ((focus && $(`[data-v=${focus}]`, f)) || $('.main', f) || $('.btn', f)).focus();
   });
 }
 export const modal = () => $('.veil') || $('#look');
 
-export function toast(text, act) {
+/** `last`: an offer to undo or redo, which replaces the offer before it. */
+export function toast(text, act, last) {
   const e = el(`<div class="toast"><span>${esc(text)}</span></div>`);
+  if (last) { $$('.toast[data-last]').forEach(x => x.remove()); e.dataset.last = 1; }
   if (act) { const b = el(`<button>${esc(act[0])}</button>`); b.onclick = () => { e.remove(); act[1](); }; e.append(b); }
   const box = $('#toasts');
   while (box.children.length > 2) box.firstChild.remove();

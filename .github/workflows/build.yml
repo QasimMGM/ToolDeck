@@ -22,6 +22,21 @@ jobs:
         working-directory: src-tauri/core
         continue-on-error: true
         run: cargo test --test engine trash -- --test-threads=1
+      # The change journal that keeps the search up to date: first as this machine's administrator,
+      # then with the rights of an ordinary user. Shown only; it does not stop the build.
+      - name: Test the change journal
+        working-directory: src-tauri/core
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          cargo test --lib real_journal -- --ignored --nocapture
+          $exe = cargo test --lib --no-run --message-format=json 2>$null | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.executable } | Select-Object -Last 1 -ExpandProperty executable
+          $log = "$env:RUNNER_TEMP\user.txt"
+          Set-Content "$env:RUNNER_TEMP\user.cmd" "`"$exe`" real_journal --ignored --nocapture > `"$log`" 2>&1`r`necho finished >> `"$log`""
+          runas /trustlevel:0x20000 "cmd /c $env:RUNNER_TEMP\user.cmd"
+          for ($i = 0; $i -lt 90; $i++) { Start-Sleep 2; if ((Test-Path $log) -and (Select-String -Quiet finished $log)) { break } }
+          Write-Host "--- as an ordinary user"; Get-Content $log
+          if (-not (Select-String -Quiet "1 passed" $log)) { exit 1 }
       - name: Build the program and the installer
         run: npx --yes @tauri-apps/cli@2 build
       - name: Collect

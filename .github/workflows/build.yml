@@ -17,6 +17,13 @@ jobs:
           workspaces: |
             src-tauri
             src-tauri/core
+            src-tauri/sfx
+      # The small program in front of self-extracting files. ToolDeck carries it inside, so it comes first.
+      - name: Build the self-extracting program
+        working-directory: src-tauri/sfx
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: cargo build --release
       - name: Test the file engine
         working-directory: src-tauri/core
         run: cargo test --features faketrash

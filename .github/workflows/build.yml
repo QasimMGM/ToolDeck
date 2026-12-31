@@ -6,6 +6,9 @@ on:
 jobs:
   windows:
     runs-on: windows-latest
+    env:
+      # The RAR reader is C++ that relies on exceptions to clean up after itself.
+      CXXFLAGS_x86_64_pc_windows_msvc: /EHsc
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

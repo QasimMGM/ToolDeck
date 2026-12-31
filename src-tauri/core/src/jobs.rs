@@ -366,7 +366,7 @@ impl Jobs {
         if job.check().is_ok() {
             job.st.lock().unwrap().status = Status::Running;
         }
-        let mut r = Run { job, acts: vec![], conflict: None, skip_errors: false, moving: job.op == "move", undoing: false, no_bin: None, tmp: 0 };
+        let mut r = Run { job, acts: vec![], conflict: None, skip_errors: false, moving: job.op == "move", undoing: false, no_bin: None, replaced: vec![], tmp: 0 };
         keep_awake(true);
         let end = match job.op.as_str() {
             "copy" | "move" => r.transfer(),
@@ -420,6 +420,8 @@ struct Run<'a> {
     undoing: bool,
     /// What to do with things that no Recycle Bin takes, once the user answered for all.
     no_bin: Option<String>,
+    /// Files that took the place of others while moving.
+    replaced: Vec<PathBuf>,
     tmp: u32,
 }
 
@@ -650,6 +652,9 @@ impl Run<'_> {
         if done.is_none() {
             return Ok(None);
         }
+        if replace {
+            self.replaced.push(target.clone());
+        }
         if self.moving && self.attempt(src, |_| remove_leaf(src))?.is_none() {
             // The old one could not be removed, so this became a copy.
             if rec && !replace && !self.undoing {
@@ -694,6 +699,9 @@ impl Run<'_> {
         })?;
         if done.is_none() {
             return Ok(None);
+        }
+        if replace {
+            self.replaced.push(to.clone());
         }
         if rec && !self.undoing {
             self.acts.push(Act::Moved(src.into(), to.clone()));

@@ -226,6 +226,7 @@ impl Run<'_> {
     pub(super) fn extract(&mut self) -> Go<()> {
         let dst = self.job.dst.clone().unwrap();
         let src = self.job.src.clone();
+        let folder = self.job.opts.get("folder").and_then(|v| v.as_bool()).unwrap_or(false);
         let mut pw: Option<String> = None;
         // Several volumes of one archive are one archive.
         let mut seen = HashSet::new();
@@ -234,10 +235,7 @@ impl Run<'_> {
             self.job.cur(a);
             let base = self.job.st.lock().unwrap().total_b;
             self.job.st.lock().unwrap().done_b = base;
-            if let Some(p) = self.extract_one(a, &dst, &mut pw)? {
-                self.acts.push(Act::Created(p.clone()));
-                self.job.st.lock().unwrap().made.push(p.to_string_lossy().into());
-            }
+            self.extract_one(a, &dst, folder, &mut pw)?;
         }
         Ok(())
     }
@@ -247,7 +245,7 @@ impl Run<'_> {
         Ok(c.strip_prefix("pw:").map(String::from))
     }
 
-    fn extract_one(&mut self, a: &Path, dst: &Path, pw: &mut Option<String>) -> Go<Option<PathBuf>> {
+    fn extract_one(&mut self, a: &Path, dst: &Path, folder: bool, pw: &mut Option<String>) -> Go<()> {
         let base = self.job.st.lock().unwrap().total_b;
         // A list first, for the progress and the free space. Some kinds would have to be unpacked for it.
         let quick = archive::kind(&archive::first_volume(a)).is_ok_and(|k| matches!(k, Kind::Zip | Kind::Seven | Kind::Rar | Kind::Tar(archive::Comp::None)));
@@ -264,7 +262,7 @@ impl Run<'_> {
                 },
                 Err(End::Fail(f)) => {
                     self.job.fail(Fail { path: a.to_string_lossy().into(), ..f });
-                    return Ok(None);
+                    return Ok(());
                 }
             }
         }
@@ -285,10 +283,10 @@ impl Run<'_> {
         loop {
             self.tmp += 1;
             let (id, n) = (self.job.id, self.tmp);
-            let Some(tmp) = self.attempt(dst, |_| Temp::new(dst, id, n))? else { return Ok(None) };
+            let Some(tmp) = self.attempt(dst, |_| Temp::new(dst, id, n))? else { return Ok(()) };
             let root = tmp.0.join("x");
             if self.attempt(&root, |_| fs::create_dir(&root))?.is_none() {
-                return Ok(None);
+                return Ok(());
             }
             let n0 = self.job.st.lock().unwrap().done_n;
             let mut out = Sink::new(self.job, &root, zone.clone(), base);
@@ -321,7 +319,7 @@ impl Run<'_> {
                     fails.push(Fail { path: a.to_string_lossy().into(), ..f });
                     if !keep {
                         fails.drain(..).for_each(|f| self.job.fail(f));
-                        return Ok(None);
+                        return Ok(());
                     }
                 }
                 Ok(_) => {
@@ -333,55 +331,96 @@ impl Run<'_> {
                 }
             }
             fails.into_iter().for_each(|f| self.job.fail(f));
-            // One thing on top goes out as it is; loose files get a folder with the archive's name.
             let top: Vec<PathBuf> = fs::read_dir(&root).map(|r| r.flatten().map(|e| e.path()).collect()).unwrap_or_default();
-            let (from, name) = match top.as_slice() {
-                [] => return Ok(None),
-                [one] => (one.clone(), one.file_name().unwrap().to_string_lossy().into_owned()),
-                _ => (root.clone(), archive::safe(&archive::stem(a)).map_or("archive".into(), |v| v.join("_"))),
-            };
-            let dir = is_real_dir(&from);
-            let mut to = PathBuf::new();
-            let done = self.attempt(&dst.join(&name), |_| {
-                to = free_name(dst, &name, dir);
-                patient(|| rename_noreplace(&from, &to))
-            })?;
-            return Ok(done.map(|_| to));
+            if top.is_empty() {
+                return Ok(());
+            }
+            return if folder { self.as_folder(a, &root, dst) } else { self.as_is(top, &tmp.0, dst) };
         }
     }
 
-    fn passed(&self) -> Option<PathBuf> {
+    /// Everything into one new folder with the name of the archive, whatever is inside.
+    fn as_folder(&mut self, a: &Path, root: &Path, dst: &Path) -> Go<()> {
+        let name = archive::safe(&archive::stem(a)).map_or("archive".into(), |v| v.join("_"));
+        let mut to = PathBuf::new();
+        let done = self.attempt(&dst.join(&name), |_| {
+            to = free_name(dst, &name, true);
+            patient(|| rename_noreplace(root, &to))
+        })?;
+        if done.is_some() {
+            self.acts.push(Act::Created(to.clone()));
+            self.job.st.lock().unwrap().made.push(to.to_string_lossy().into());
+        }
+        Ok(())
+    }
+
+    /// Everything as it is in the archive. Folders join those of the same name; for files the user is asked.
+    fn as_is(&mut self, top: Vec<PathBuf>, tmp: &Path, dst: &Path) -> Go<()> {
+        let from = self.acts.len();
+        let (b, n) = { let st = self.job.st.lock().unwrap(); (st.done_b, st.done_n) };
+        self.moving = true;
+        let mut end = Ok(());
+        for p in top {
+            match self.move_item(&p, &dst.join(p.file_name().unwrap()), true) {
+                Ok(Some(to)) => {
+                    let mut st = self.job.st.lock().unwrap();
+                    if st.made.len() < 1000 {
+                        st.made.push(to.to_string_lossy().into());
+                    }
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    end = Err(e);
+                    break;
+                }
+            }
+        }
+        self.moving = false;
+        // They came out of our own folder, so for the undo they are new.
+        // What replaced an old file stays, or the undo would leave neither.
+        let kept: HashSet<PathBuf> = std::mem::take(&mut self.replaced).into_iter().collect();
+        let acts = self.acts.split_off(from);
+        self.acts.extend(acts.into_iter().filter_map(|a| match a {
+            Act::Moved(_, y) if kept.contains(&y) => None,
+            Act::Moved(x, y) if x.starts_with(tmp) => Some(Act::Created(y)),
+            Act::RemovedDir(_) => None,
+            a => Some(a),
+        }));
+        let mut st = self.job.st.lock().unwrap();
+        (st.done_b, st.done_n) = (b, n);
+        end
+    }
+
+    fn passed(&self) {
         self.job.st.lock().unwrap().skipped += 1;
-        None
     }
 
     pub(super) fn compress(&mut self) -> Go<()> {
         let to = self.job.dst.clone().unwrap();
         let o = &self.job.opts;
         let text = |k: &str| o.get(k).and_then(|v| v.as_str()).unwrap_or("");
-        let pack = Pack {
+        let mut pack = Pack {
             seven: text("format") == "7z",
             level: match text("level") { "fast" => 0, "small" => 2, _ => 1 },
             password: Some(text("password").to_string()).filter(|p| !p.is_empty()),
+            sfx: None,
         };
         let mut items = vec![];
-        let mut names = HashSet::new();
-        for s in self.job.src.clone() {
-            let mut name = s.file_name().unwrap().to_string_lossy().into_owned();
-            // Things from different folders can have the same name.
-            let mut n = 2;
-            while !names.insert(name.to_lowercase()) {
-                let f = s.file_name().unwrap().to_string_lossy().into_owned();
-                name = match f.rsplit_once('.').filter(|x| !x.0.is_empty() && !is_real_dir(&s)) {
-                    Some((a, b)) => format!("{a} ({n}).{b}"),
-                    None => format!("{f} ({n})"),
-                };
-                n += 1;
-            }
+        for (s, name) in archive::top_names(&self.job.src) {
             self.gather(&s, name, &mut items)?;
         }
         if items.is_empty() {
             return Ok(());
+        }
+        if let Some(o) = self.job.opts.get("sfx").filter(|v| v.is_object()) {
+            let total = items.iter().map(|i| i.size).sum();
+            match crate::sfx::check(o, total, pack.password.is_some()) {
+                Ok(h) => (pack.seven, pack.sfx) = (true, Some(h)),
+                Err(f) => {
+                    self.job.fail(f);
+                    return Ok(());
+                }
+            }
         }
         let dir = to.parent().unwrap().to_path_buf();
         self.tmp += 1;
@@ -412,6 +451,10 @@ impl Run<'_> {
             };
             let Err(e) = archive::pack(&pack, &items, &part, &step, &bad) else { break };
             let _ = fs::remove_file(&part);
+            if e.to_string() == "sfxbig" {
+                self.job.fail(Fail::at("sfxbig", &to));
+                return Ok(());
+            }
             // Again, and without the file if the user skips it.
             let lost = bad.take();
             let mut e = Some(e);

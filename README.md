@@ -2,7 +2,7 @@
 
 A set of tools for files and the system on Windows, in one program with one interface. Arabic and English.
 
-**Version 0.3.0** contains the file manager and archives. The other tools are shown in the program as "Soon".
+**Version 0.3.1** contains the file manager and archives. The other tools are shown in the program as "Soon".
 
 ## File manager
 
@@ -22,14 +22,25 @@ A set of tools for files and the system on Windows, in one program with one inte
 - Unpacks ZIP, 7z, RAR, TAR, GZ, BZ2, XZ and ZST, with passwords and split volumes (RAR, 7z)
 - Makes ZIP and 7z, with AES-256 passwords; in 7z the names are hidden too
 - The preview panel shows what is inside, without unpacking
-- A single folder comes out as it is; loose files get a folder with the name of the archive
+- Unpacks here or in a place you choose, each as it is or in a folder with the name of the archive
 - Nothing is written outside the chosen folder, links are left out, and files from the internet stay marked as such
+
+### Self-extracting files
+
+An `.exe` that unpacks itself on any 64-bit Windows 10 or 11, without ToolDeck. The program in front is our own (`src-tauri/sfx`). It can
+
+- unpack to a fixed place, with `%Desktop%`, `%Documents%`, `%ProgramFiles%`, `%LocalAppData%`, `%HERE%` (its own folder) and other variables, or to a temporary folder that is deleted after
+- run a file from inside the archive before unpacking the rest, and another one after. They find the destination in the variable `SFX_TARGET`, and the file itself in `SFX_FILE`
+- show a title, a text and a logo, or hide its windows; Windows' own questions always stay
+- replace, skip or ask about files that exist, ask for administrator rights, and put a shortcut on the desktop
+
+With the variable `SFX_QUIET` set, a file with hidden windows shows no error messages either; its exit code is 0 (done), 1 (stopped) or 2 (failed).
 
 ## Build
 
 Every push builds on GitHub Actions. Open the newest run and download **ToolDeck-Windows**:
 
-- `ToolDeck_0.3.0_x64-setup.exe` installs to `C:\Program Files\QasimMGM\ToolDeck`
+- `ToolDeck_0.3.1_x64-setup.exe` installs to `C:\Program Files\QasimMGM\ToolDeck`
 - `ToolDeck-portable.exe` runs without installing
 
 Requires Windows 10 or 11 with the WebView2 runtime (already part of Windows 11).

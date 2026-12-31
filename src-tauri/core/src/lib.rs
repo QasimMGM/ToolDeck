@@ -16,6 +16,8 @@ pub mod query;
 pub mod scan;
 pub mod serve;
 pub mod settings;
+pub mod sfx;
+pub mod shared;
 pub mod sizes;
 pub mod text;
 #[cfg(windows)]
@@ -83,6 +85,7 @@ impl Engine {
                 json!(self.jobs.start(op, src, dst, a.get("opts").cloned().unwrap_or(Value::Null))?)
             }
             "archive_list" => archive::list(Path::new(s(a, "path")?), a.get("password").and_then(|v| v.as_str()), 5000)?,
+            "pack_names" => json!(sfx::names(&paths(a, "src")?, 20_000)),
             "free_name" => {
                 let p = fsutil::free_name(Path::new(s(a, "dir")?), s(a, "name")?, false);
                 json!(p.file_name().unwrap_or_default().to_string_lossy())

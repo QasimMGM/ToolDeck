@@ -351,12 +351,21 @@ unsafe fn same_parent(paths: &[PathBuf], first: &Path) -> Res<(IShellFolder, Vec
     }
 }
 
-/// The Windows dialog that chooses a folder. `None` when the user closes it.
-pub fn pick_folder(start: &Path, hwnd: isize) -> Res<Option<PathBuf>> {
+/// The Windows dialog that chooses a folder, or a file of a `kind`. `None` when the user closes it.
+pub fn pick(start: &Path, kind: &str, hwnd: isize) -> Res<Option<PathBuf>> {
     unsafe {
         let run = || -> windows::core::Result<Option<PathBuf>> {
             let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
-            d.SetOptions(d.GetOptions()? | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR)?;
+            let what = match kind {
+                "image" => FOS_FILEMUSTEXIST,
+                "icon" => FOS_FILEMUSTEXIST,
+                _ => FOS_PICKFOLDERS,
+            };
+            d.SetOptions(d.GetOptions()? | what | FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR)?;
+            let name = windows::core::HSTRING::from(if kind == "icon" { "*.ico" } else { "*.png;*.jpg;*.jpeg;*.bmp" });
+            if what == FOS_FILEMUSTEXIST {
+                d.SetFileTypes(&[Common::COMDLG_FILTERSPEC { pszName: PCWSTR(name.as_ptr()), pszSpec: PCWSTR(name.as_ptr()) }])?;
+            }
             let w = shell_path(start);
             if let Ok(i) = SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(w.as_ptr()), None) {
                 let _ = d.SetFolder(&i);

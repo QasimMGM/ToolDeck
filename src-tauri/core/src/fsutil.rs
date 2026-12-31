@@ -89,11 +89,7 @@ pub fn check_name(name: &str) -> Res<()> {
     if name.encode_utf16().count() > 255 {
         return Err(Fail::new("toolong", name));
     }
-    let stem = name.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
-    let numbered = stem.len() == 4
-        && (stem.starts_with("COM") || stem.starts_with("LPT"))
-        && matches!(stem.as_bytes()[3], b'1'..=b'9');
-    if numbered || ["CON", "PRN", "AUX", "NUL"].contains(&stem.as_str()) {
+    if crate::shared::reserved(name) {
         return Err(Fail::new("reserved", name));
     }
     Ok(())

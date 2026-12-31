@@ -221,33 +221,7 @@ pub fn stem(p: &Path) -> String {
     if s.is_empty() { "archive".into() } else { s.into() }
 }
 
-/// A name from an archive as folder and file names that are safe here. Nothing when it tries to leave
-/// its folder.
-pub fn safe(name: &str) -> Option<Vec<String>> {
-    let mut v = vec![];
-    for c in name.split(['/', '\\']) {
-        match c.trim_end_matches(' ') {
-            "" | "." => continue,
-            ".." => return None,
-            _ => {}
-        }
-        let mut s: String = c.chars().map(|c| if (c as u32) < 32 || "<>:\"|?*".contains(c) { '_' } else { c }).collect();
-        while s.ends_with(['.', ' ']) {
-            s.pop();
-        }
-        if s.is_empty() {
-            s.push('_');
-        }
-        if fsutil::check_name(&s).is_err_and(|e| e.code == "reserved") {
-            s.insert(0, '_');
-        }
-        while s.encode_utf16().count() > 240 {
-            s.pop();
-        }
-        v.push(s);
-    }
-    (!v.is_empty()).then_some(v)
-}
+pub use crate::shared::safe;
 
 fn damaged(p: &Path, e: &dyn std::fmt::Display) -> Stop {
     let mut f = Fail::at("damaged", p);
@@ -787,12 +761,13 @@ pub fn list(p: &Path, pw: Option<&str>, max: usize) -> Res<Value> {
 
 // --- making archives ----------------------------------------------------------------------------------
 
-#[derive(Clone, Debug, PartialEq)]
 pub struct Pack {
     pub seven: bool,
     /// 0 fast, 1 normal, 2 smallest.
     pub level: u8,
     pub password: Option<String>,
+    /// What makes it a self-extracting file.
+    pub sfx: Option<crate::sfx::Head>,
 }
 pub struct Item {
     pub path: PathBuf,
@@ -840,11 +815,32 @@ fn dense(name: &str) -> bool {
     " jpg jpeg png gif webp heic avif mp4 mkv mov avi webm m4v mp3 m4a aac ogg opus flac zip 7z rar gz bz2 xz zst cab docx xlsx pptx apk jar epub woff2 ".contains(&format!(" {e} "))
 }
 
+/// The names on top of a new archive. Things from different folders can have the same name.
+pub fn top_names(src: &[PathBuf]) -> Vec<(PathBuf, String)> {
+    let mut used = std::collections::HashSet::new();
+    src.iter().map(|s| {
+        let f = s.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let mut name = f.clone();
+        let mut n = 2;
+        while !used.insert(name.to_lowercase()) {
+            name = match f.rsplit_once('.').filter(|x| !x.0.is_empty() && !fsutil::is_real_dir(s)) {
+                Some((a, b)) => format!("{a} ({n}).{b}"),
+                None => format!("{f} ({n})"),
+            };
+            n += 1;
+        }
+        (s.clone(), name)
+    }).collect()
+}
+
 /// `step` is told what was read, and answers false to stop.
 pub fn pack(o: &Pack, items: &[Item], to: &Path, step: &dyn Fn(&Path, u64) -> bool, lost: &RefCell<Option<PathBuf>>) -> io::Result<()> {
     *lost.borrow_mut() = None;
-    let f = fs::OpenOptions::new().read(true).write(true).create_new(true).open(to)?;
-    if o.seven { pack_seven(o, items, f, step, lost) } else { pack_zip(o, items, f, step, lost) }
+    if let Some(h) = &o.sfx {
+        crate::sfx::begin(h, to)?;
+    }
+    let f = fs::OpenOptions::new().read(true).write(true).create_new(o.sfx.is_none()).open(to)?;
+    if o.seven { pack_seven(o, items, crate::sfx::After::new(f)?, step, lost) } else { pack_zip(o, items, f, step, lost) }
 }
 
 fn time_of(p: &Path) -> i64 {
@@ -886,7 +882,7 @@ fn pack_zip(o: &Pack, items: &[Item], f: File, step: &dyn Fn(&Path, u64) -> bool
     z.finish().map_err(bad)?.flush()
 }
 
-fn pack_seven(o: &Pack, items: &[Item], f: File, step: &dyn Fn(&Path, u64) -> bool, lost: &RefCell<Option<PathBuf>>) -> io::Result<()> {
+fn pack_seven(o: &Pack, items: &[Item], f: crate::sfx::After, step: &dyn Fn(&Path, u64) -> bool, lost: &RefCell<Option<PathBuf>>) -> io::Result<()> {
     use sevenz_rust2::encoder_options::{AesEncoderOptions, Lzma2Options};
     use sevenz_rust2::{ArchiveEntry, ArchiveWriter, EncoderConfiguration, SourceReader};
     let bad = |e: sevenz_rust2::Error| match e {
@@ -919,13 +915,15 @@ fn pack_seven(o: &Pack, items: &[Item], f: File, step: &dyn Fn(&Path, u64) -> bo
     }
     // Files of the same type together compress better. Blocks keep a later unpacking quick.
     let mut files: Vec<&Item> = items.iter().filter(|i| !i.dir && i.size > 0).collect();
-    files.sort_by_cached_key(|i| (i.name.rsplit_once('.').map(|x| x.1.to_lowercase()).unwrap_or_default(), i.name.to_lowercase()));
+    // What runs before everything else stands alone in front, so that it comes out at once.
+    let early = |i: &Item| o.sfx.as_ref().is_some_and(|s| s.first.contains(&i.name));
+    files.sort_by_cached_key(|i| (!early(i), i.name.rsplit_once('.').map(|x| x.1.to_lowercase()).unwrap_or_default(), i.name.to_lowercase()));
     let limit = if o.level == 2 { 512 << 20 } else { 128 << 20 };
     let mut at = 0;
     while at < files.len() {
         let mut n = at;
         let mut sum = 0;
-        while n < files.len() && (n == at || sum + files[n].size <= limit) {
+        while n < files.len() && (n == at || (sum + files[n].size <= limit && early(files[n]) == early(files[at]))) {
             sum += files[n].size;
             n += 1;
         }

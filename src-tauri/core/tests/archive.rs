@@ -66,7 +66,10 @@ impl Box_ {
         }
     }
     fn unpack(&self, src: &str, answers: &[&str]) -> Value {
-        let id = self.call("start", json!({ "op": "extract", "src": [self.p(src)], "dst": self.p("out") })).as_u64().unwrap();
+        self.unpack_as(src, false, answers)
+    }
+    fn unpack_as(&self, src: &str, folder: bool, answers: &[&str]) -> Value {
+        let id = self.call("start", json!({ "op": "extract", "src": [self.p(src)], "dst": self.p("out"), "opts": { "folder": folder } })).as_u64().unwrap();
         self.end(id, answers)
     }
     fn pack(&self, src: &[&str], to: &str, o: Value, answers: &[&str]) -> Value {
@@ -140,7 +143,7 @@ fn there_and_back() {
             assert_eq!((j["fail_n"].as_u64(), j["made"][0].as_str()), (Some(0), b.p(&to).to_str()), "{j}");
             assert_eq!(j["done_b"], j["total_b"]);
             let ans: Vec<&str> = if pw.is_empty() { vec![] } else { vec!["wrong", pw] };
-            let j = b.unpack(&to, &ans);
+            let j = b.unpack_as(&to, true, &ans);
             assert_eq!(codes(&j), Vec::<String>::new(), "{fmt} {level}: {j}");
             assert_eq!(b.tree("out"), ["ملفات", "ملفات/one.txt", "ملفات/مشروع", "ملفات/مشروع/empty dir", "ملفات/مشروع/pic.jpg", "ملفات/مشروع/تقرير ١.txt", "ملفات/مشروع/فارغ.txt"]);
             assert_eq!(b.get("out/ملفات/مشروع/تقرير ١.txt"), "واحد ".repeat(5000));
@@ -156,17 +159,42 @@ fn there_and_back() {
 }
 
 #[test]
-fn one_folder_comes_out_as_it_is_and_nothing_is_overwritten() {
+fn as_it_is_or_in_a_folder() {
     let b = Box_::new();
-    b.put("a.zip", zip_of(&[("site/x.txt", "new"), ("site/y.txt", "y")]));
-    b.put("b.zip", zip_of(&[("only.txt", "new")]));
-    b.put("out/site/x.txt", "old");
-    b.put("out/only.txt", "old");
-    b.unpack("a.zip", &[]);
-    b.unpack("b.zip", &[]);
-    assert_eq!((b.get("out/site/x.txt").as_str(), b.get("out/site (2)/x.txt").as_str()), ("old", "new"));
-    assert_eq!((b.get("out/only.txt").as_str(), b.get("out/only (2).txt").as_str()), ("old", "new"));
+    b.put("site.zip", zip_of(&[("site/x.txt", "new"), ("site/y.txt", "y")]));
+    b.put("loose.zip", zip_of(&[("1.txt", "1"), ("d/2.txt", "2")]));
+    // As it is: no folder is added.
+    b.unpack("loose.zip", &[]);
+    assert_eq!(b.tree("out"), ["1.txt", "d", "d/2.txt"]);
+    b.undo();
+    assert!(b.tree("out").is_empty());
+    // In a folder: always, also when there is only one folder of the same name inside.
+    b.unpack_as("site.zip", true, &[]);
+    b.unpack_as("site.zip", true, &[]);
+    assert_eq!(b.tree("out"), ["site", "site (2)", "site (2)/site", "site (2)/site/x.txt", "site (2)/site/y.txt", "site/site", "site/site/x.txt", "site/site/y.txt"]);
+    b.undo();
+    b.undo();
+    assert!(b.tree("out").is_empty());
+}
+
+#[test]
+fn what_is_there_already() {
+    for (answer, x, extra) in [("replace", "new", 0), ("skip", "old", 0), ("both", "old", 1)] {
+        let b = Box_::new();
+        b.put("a.zip", zip_of(&[("site/x.txt", "new"), ("site/y.txt", "y"), ("site/deep/z.txt", "z")]));
+        b.put("out/site/x.txt", "old");
+        b.put("out/site/mine.txt", "mine");
+        let j = b.unpack("a.zip", &[answer]);
+        assert_eq!((j["fail_n"].as_u64(), j["made"].as_array().unwrap().len()), (Some(0), 1), "{j}");
+        assert_eq!((b.get("out/site/x.txt").as_str(), b.get("out/site/y.txt").as_str(), b.get("out/site/mine.txt").as_str()), (x, "y", "mine"));
+        assert_eq!(b.tree("out").len(), 6 + extra, "{:?}", b.tree("out"));
+        // Undo takes only what came from the archive.
+        b.undo();
+        assert_eq!(b.tree("out"), ["site", "site/mine.txt", "site/x.txt"]);
+    }
+    let b = Box_::new();
     b.put("s.txt", "s");
+    b.put("a.zip", "x");
     b.pack(&["s.txt"], "a.zip", json!({ "format": "zip" }), &[]);
     assert!(b.p("a (2).zip").exists());
 }
@@ -201,7 +229,7 @@ fn nothing_gets_out_of_its_folder() {
     for (n, d) in [("e.zip", zip_of(&bad)), ("e.tar", tar_of(&bad))] {
         let b = Box_::new();
         b.put(&format!("in/{n}"), d);
-        let j = b.unpack(&format!("in/{n}"), &[]);
+        let j = b.unpack_as(&format!("in/{n}"), true, &[]);
         assert_eq!(codes(&j), ["escape", "escape", "escape"], "{j}");
         assert_eq!(b.tree("out"), ["e", "e/C_", "e/C_/drive.txt", "e/_con.txt", "e/abs.txt", "e/ok", "e/ok/fine.txt", "e/z.txt_hidden"]);
         assert!(!b.p("evil.txt").exists() && !b.p("out/evil.txt").exists());
@@ -248,14 +276,14 @@ fn rar_files() {
     assert!(b.tree("out").iter().any(|n| n.contains('\u{2764}')), "{:?}", b.tree("out"));
     // Links are left out, except a second name for a file that is here.
     b.put("l.rar", include_bytes!("data/links.rar"));
-    let j = b.unpack("l.rar", &[]);
+    let j = b.unpack_as("l.rar", true, &[]);
     assert_eq!((codes(&j), b.tree("out/l")), (vec!["link".to_string(); 3], ["a", "b", "b/copy.txt", "b/hard.txt", "c", "c/target.txt", "local.txt"].map(String::from).to_vec()), "{j}");
     assert_eq!(b.get("out/l/b/hard.txt"), b.get("out/l/c/target.txt"));
     // The names themselves are locked.
     assert_eq!(b.e.call("archive_list", &json!({ "path": b.p("h.rar") })).unwrap_err().code, "needpw");
     let l = b.call("archive_list", json!({ "path": b.p("h.rar"), "password": "password" }));
     assert_eq!(l["files"], 1, "{l}");
-    let j = b.unpack("h.rar", &["no", "password"]);
+    let j = b.unpack("h.rar", &["no", "password", "both"]);
     assert_eq!((codes(&j).len(), j["made"].as_array().unwrap().len()), (0, 1), "{j}");
     // A wrong password must not leave the archive open.
     fs::remove_file(b.p("h.rar")).unwrap();
@@ -279,7 +307,7 @@ fn damage_is_reported_and_the_rest_is_kept() {
     d[i] ^= 1;
     let b = Box_::new();
     b.put("z.zip", d);
-    let j = b.unpack("z.zip", &[]);
+    let j = b.unpack_as("z.zip", true, &[]);
     assert_eq!((codes(&j), b.tree("out")), (vec!["damaged".to_string()], vec!["z".into(), "z/1.txt".into(), "z/3.txt".into()]), "{j}");
     // 7z: a broken byte in the data.
     b.put("s/a.bin", noise(200_000));
@@ -317,7 +345,7 @@ fn volumes_of_7z_and_the_first_rar_volume() {
 fn cancelling_and_skipping_leave_nothing() {
     let b = Box_::new();
     for i in 0..40 {
-        b.put(&format!("big/{i}.bin"), noise(3_000_000));
+        b.put(&format!("big/{i}.bin"), noise(1_000_000));
     }
     let start = |op: &str, src: &str, dst: &str, o: Value| b.call("start", json!({ "op": op, "src": [b.p(src)], "dst": b.p(dst), "opts": o })).as_u64().unwrap();
     let stop = |id: u64, at: u64| {
@@ -351,7 +379,7 @@ fn same_names_from_two_folders() {
     b.put("x/a.txt", "1");
     b.put("y/a.txt", "2");
     b.pack(&["x/a.txt", "y/a.txt"], "t.zip", json!({ "format": "zip" }), &[]);
-    b.unpack("t.zip", &[]);
+    b.unpack_as("t.zip", true, &[]);
     assert_eq!(b.tree("out"), ["t", "t/a (2).txt", "t/a.txt"]);
 }
 

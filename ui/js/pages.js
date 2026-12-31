@@ -6,7 +6,7 @@ import { DEFAULTS, keyOf, pretty, combo, setKey, resetKeys, actionFor } from './
 import * as files from './files.js';
 import { icons } from './marks.js';
 
-export const VERSION = '0.3.0';
+export const VERSION = '0.3.1';
 export const TOOLS = { tools: ['rename', 'attr', 'zip', 'conv', 'sync', 'unlock'], space: ['size', 'dup', 'clean', 'empty'], system: ['info', 'drv', 'apps', 'boot', 'disk'], protect: ['vault', 'shred', 'undel', 'hash'] };
 
 const tool = k => (k === 'files' || k === 'zip' ? `<button class="tl" data-go="files"><b>${esc(t('t_' + k))}</b><span>${esc(t('d_' + k))}</span></button>` : `<div class="tl off"><b>${esc(t('t_' + k))}<em>${esc(t('soon'))}</em></b><span>${esc(t('d_' + k))}</span></div>`);

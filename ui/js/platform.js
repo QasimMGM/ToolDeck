@@ -15,8 +15,8 @@ export async function shell(what, paths, extended = false) {
   (window.__shell ||= []).push({ what, paths });
   return false;
 }
-/** The Windows dialog that chooses a folder; nothing when it is closed. */
-export const pickFolder = async start => (desktop ? T.core.invoke('pick_folder', { start }) : window.__pick || null);
+/** The Windows dialog that chooses a folder, or a file ('image', 'icon'); nothing when it is closed. */
+export const pickFolder = async (start, kind = 'folder') => (desktop ? T.core.invoke('pick', { start, kind }) : window.__pick || null);
 const enc = encodeURIComponent;
 export const fileUrl = (p, v = '') => `${ROOT}/file?p=${enc(p)}&v=${v}`;
 export const thumbUrl = (p, s, v = '') => `${ROOT}/thumb?p=${enc(p)}&s=${s}&v=${v}`;

@@ -99,12 +99,12 @@ export function dialog({ title, body = '', buttons, check, esc: escV = 'cancel',
       if (cls === 'start') f.append(el('<span class="grow"></span>'));
     }
     // A press on the title or the text must not take the keyboard away from the buttons.
-    d.addEventListener('mousedown', e => { if (!e.target.closest('button,input')) e.preventDefault(); });
+    d.addEventListener('mousedown', e => { if (!e.target.closest('button,input,textarea,label')) e.preventDefault(); });
     d.addEventListener('keydown', e => {
       if (e.key === 'Escape') { e.preventDefault(); end(escV); }
       if (e.key === 'Enter' && e.target.matches('input:not([type=checkbox])')) { e.preventDefault(); $('.main', f)?.click(); }
       if (e.key === 'Tab') {
-        const v = $$('button,input', d).filter(x => x.offsetParent), i = v.indexOf(document.activeElement);
+        const v = $$('button,input,textarea', d).filter(x => x.offsetParent && !x.disabled), i = v.indexOf(document.activeElement);
         e.preventDefault(); v[(i + (e.shiftKey ? v.length - 1 : 1)) % v.length].focus();
       }
       e.stopPropagation();

@@ -7,7 +7,7 @@ import { Pane } from './pane.js';
 import { Panel, Look } from './preview.js';
 import * as jobs from './jobs.js';
 import { COLORS, colorOf, setColor, follow, isFav, addFavs, dropFav, upFav } from './marks.js';
-import { isArchive, askCompress } from './archive.js';
+import { isArchive, askCompress, stem } from './archive.js';
 import { menu, menuAt, dialog, toast, modal } from './ui.js';
 
 export const tabs = [];
@@ -207,7 +207,7 @@ function drawZone(p) {
   const k = !p.listed || !p.sel.size ? '' : allArchives(p) ? 'zip' : 'any';
   if (k === zone) return;
   zone = k; const e = $('.tctx', tools); e.hidden = !k;
-  e.innerHTML = (k === 'zip' ? [['extract', 'extractI'], ['extractTo', 'extractTo']] : k ? [['compress', 'packI']] : []).map(([a, i]) => `<button data-a="${a}" data-tip="${esc(t(a + 'T'))}">${ic(i, 18)}<span>${esc(t(a))}</span></button>`).join('');
+  e.innerHTML = (k === 'zip' ? [['extract', 'extractI'], ['extractMore', 'down']] : k ? [['compress', 'packI']] : []).map(([a, i]) => `<button data-a="${a}" data-tip="${esc(t(a + 'T'))}"${a === 'extractMore' ? ` class="tarr" aria-haspopup="menu" aria-label="${esc(t(a + 'T'))}">${ic(i, 16)}` : `>${ic(i, 18)}<span>${esc(t(a))}</span>`}</button>`).join('');
   for (const b of $$('button', e)) b.onclick = () => run(b.dataset.a);
 }
 function markTools() {
@@ -278,12 +278,17 @@ async function newFolder() {
     await p.load(false); p.selectNames([base(x)]); refreshOthers(); undoState(); p.rename(base(x));
   } catch (f) { host.error(f); }
 }
-/** Next to the archive, or in a folder that the user chooses. */
-async function extract(choose) {
+/** The ways to unpack: here or in a chosen place, as it is or in a folder with the name of the archive. */
+function ways(p) {
+  const v = p.paths(), q = '\u2068' + stem(base(v[0] || '')) + '\u2069', in1 = k => t(v.length > 1 ? k + 'N' : k, q);
+  return [{ t: t('extract'), i: 'extractI', on: () => extract() }, { t: in1('extractIn'), i: 'files', on: () => extract(false, true) }, '-', { t: t('extractTo'), i: 'extractTo', on: () => extract(true) }, { t: in1('extractToIn'), i: 'extractTo', on: () => extract(true, true) }];
+}
+/** Next to the archive, or in a place that the user chooses; `folder`: with a folder of its own. */
+async function extract(choose, folder = false) {
   const p = pane(), v = p.paths(); if (!v.length || !allArchives(p)) return;
-  if (choose) { let d; try { d = await pickFolder(p.path || parent(v[0])); } catch (f) { return host.error(f); } if (d) jobs.start('extract', v, d); return; }
+  if (choose) { let d; try { d = await pickFolder(p.path || parent(v[0])); } catch (f) { return host.error(f); } if (d) jobs.start('extract', v, d, { folder }); return; }
   const by = new Map(); for (const x of v) by.set(parent(x), [...(by.get(parent(x)) || []), x]);
-  for (const [d, list] of by) jobs.start('extract', list, d);
+  for (const [d, list] of by) jobs.start('extract', list, d, { folder });
 }
 async function compress() {
   const p = pane(), v = p.paths(); if (!p.listed || !v.length) return;
@@ -322,7 +327,7 @@ export function run(a) {
     look: () => { if (p.listed && p.focus >= 0 && p.vis[p.focus]) { if (!p.sel.has(p.vis[p.focus].n) || p.sel.size > 1) p.pick(p.focus); look = new Look(p, it => openItem(p, it)); } },
     copy: () => clip(false), cut: () => clip(true), paste: () => paste(), toOther: () => toOther('copy'), moveOther: () => toOther('move'), undo: () => jobs.undo(), redo: () => jobs.redo(),
     rename: () => { if (p.listed && p.focus >= 0 && p.sel.size) p.rename(); }, mkdir: newFolder, del: () => remove(false), delForever: () => remove(true),
-    selectAll: () => p.listed && p.all(), selectNone: () => p.clearSel(), invert: () => p.listed && p.invert(), copyPath: () => copyPath(), extract: () => extract(), extractTo: () => extract(true), compress, props: () => { const x = p.listed ? p.paths()[0] || p.path : p.pcSel; if (x) sh('properties', [x]); },
+    selectAll: () => p.listed && p.all(), selectNone: () => p.clearSel(), invert: () => p.listed && p.invert(), copyPath: () => copyPath(), extract: () => extract(), extractMore: () => menuAt(ways(pane()).slice(1).filter(x => x !== '-'), $('[data-a=extractMore]', tools)), compress, props: () => { const x = p.listed ? p.paths()[0] || p.path : p.pcSel; if (x) sh('properties', [x]); },
     v_details: () => view('details'), v_icons: () => view('icons'), v_thumbs: () => view('thumbs'), hidden: () => { set({ hidden: !S.hidden }); rebuild(); update(); visible().forEach(q => q.res && q.runFind()); },
   }[a];
   if (!f) return false;
@@ -357,7 +362,7 @@ function itemMenu(p, e, i) {
     p.res && one && { t: t('openPlace'), i: 'files', on: () => p.nav(parent(v[0]), { select: [base(v[0])] }) },
     dir && { t: t('openTab'), i: 'plus', on: () => add(v[0]) }, dir && o && { t: t('openOther'), i: 'split', on: () => o.nav(v[0]) },
     one && !dir && { t: t('openWith'), on: () => sh('open_with', v) }, one && { t: t('look'), i: 'search', k: shown('look'), on: () => run('look') }, '-',
-    ...(allArchives(p) ? [{ t: t('extract'), i: 'extractI', on: () => extract() }, { t: t('extractTo'), i: 'extractTo', on: () => extract(true) }] : []), { t: t('compressD'), i: 'packI', on: compress }, '-',
+    allArchives(p) && { t: t('extractM'), i: 'extractI', sub: ways(p) }, { t: t('compressD'), i: 'packI', on: compress }, '-',
     { t: t('cut'), i: 'cutI', k: shown('cut'), on: () => clip(true) }, { t: t('copy'), i: 'copyI', k: shown('copy'), on: () => clip(false) }, dir && { t: t('paste'), i: 'pasteI', on: () => paste(v[0]) },
     o?.path && '-', o?.path && { t: t('toOther'), i: 'split', k: shown('toOther'), on: () => toOther('copy') }, o?.path && { t: t('moveOther'), k: shown('moveOther'), on: () => toOther('move') }, '-',
     one && { t: t('rename'), i: 'edit', k: shown('rename'), on: () => p.rename() }, { t: t('del'), i: 'trash', k: shown('del'), on: () => remove(false) }, { t: t('delForever'), k: shown('delForever'), on: () => remove(true) }, '-',

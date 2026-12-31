@@ -2,15 +2,16 @@ import { t, count, countOf, num, errText } from './i18n.js';
 import { $, esc, el, ic, bytes, span, base, nm, when, ltr, webImage, fileSvg } from './util.js';
 import { call, fileUrl, thumbUrl } from './platform.js';
 import { dialog, toast } from './ui.js';
+import { askPassword } from './archive.js';
 
 const cards = new Map(), asked = new Set(), closed = new Set();
 let host, going = false, active = 0;
 export const running = () => active;
 export function init(h) { host = h; }
 
-export async function start(op, src, dst) {
+export async function start(op, src, dst, opts) {
   if (!src.length) return;
-  try { const id = await call('start', { op, src, dst }); kick(); return id; } catch (f) { toast(errText(f)); }
+  try { const id = await call('start', { op, src, dst, opts }); kick(); return id; } catch (f) { toast(errText(f)); }
 }
 async function back(cmd) { try { await call(cmd); kick(); } catch (f) { toast(errText(f)); } }
 export const undo = () => back('undo');
@@ -53,10 +54,12 @@ function card(j) {
   const p = b ? j.done_b / j.total_b : j.total_n ? j.done_n / j.total_n : 0;
   $('.jb i', c.el).style.width = Math.min(100, p * 100) + '%';
   $('.jb', c.el).classList.toggle('st', c.paused);
+  // Some archives do not tell how much is in them.
+  const blind = j.op === 'extract' && !b && j.done_b > 0; $('.jb', c.el).classList.toggle('blind', blind);
   $('.jp', c.el).textContent = t(c.paused ? 'resume' : 'pause');
   $('.jp', c.el).hidden = j.status === 'queued';
   $('.js', c.el).innerHTML = j.status === 'queued' ? esc(t('queued')) : c.paused ? esc(t('paused')) : j.status === 'ask' ? esc(t('waiting')) : !j.done_n && !j.done_b && !j.cur ? esc(t('counting'))
-    : [b ? ltr(`${bytes(j.done_b)} / ${bytes(j.total_b)}`) : ltr(`${num(j.done_n)} / ${num(j.total_n)}`), b && c.sp > 1000 ? ltr(bytes(c.sp) + '/s') : '', b && c.sp > 1000 ? esc(t('left', span((j.total_b - j.done_b) / c.sp))) : ''].filter(Boolean).join(' · ');
+    : blind ? bytes(j.done_b) : [b ? ltr(`${bytes(j.done_b)} / ${bytes(j.total_b)}`) : ltr(`${num(j.done_n)} / ${num(j.total_n)}`), b && c.sp > 1000 ? ltr(bytes(c.sp) + '/s') : '', b && c.sp > 1000 ? esc(t('left', span((j.total_b - j.done_b) / c.sp))) : ''].filter(Boolean).join(' · ');
 }
 
 async function finish(j) {
@@ -68,6 +71,7 @@ async function finish(j) {
     const list = () => dialog({ title: t('doneFail', count(j.fail_n)), wide: true, body: `<ul class="fails">${j.fails.map(f => `<li><b>${nm(base(f.path || ''), '')}</b><span>${esc(errText(f))}</span><small dir="ltr">${esc(f.path || '')}</small></li>`).join('')}</ul>`, buttons: [['ok', t('close'), 'main']] });
     if (j.fail_n === 1) toast(`${base(j.fails[0].path || '')}: ${errText(j.fails[0])}`); else toast(t('doneFail', count(j.fail_n)), [t('showList'), list]);
   } else if (j.status === 'cancelled') toast(t('cancelled'));
+  else if (j.op === 'extract' || j.op === 'compress') host.packed(j);
   else if (j.op === 'trash') {
     const n = j.count - j.gone - j.skipped, name = k => (j.count === 1 ? '\u2068' + base(j.first) + '\u2069' : count(k));
     if (j.gone) toast(t('goneT', name(j.gone)));
@@ -80,8 +84,8 @@ let line = Promise.resolve();
 function question(j) {
   asked.add(j.id);
   line = line.then(async () => {
-    const q = j.ask, a = await (q.kind === 'conflict' ? conflict(q) : q.kind === 'space' ? space(q) : q.kind === 'nobin' ? noBin(q) : problem(q));
-    await ctl(j.id, a.v === 'cancel' ? 'cancel' : 'answer', { choice: a.v, all: a.checked });
+    const q = j.ask, a = await (q.kind === 'conflict' ? conflict(q) : q.kind === 'space' ? space(q) : q.kind === 'nobin' ? noBin(q) : q.kind === 'password' ? askPassword(q, j.count > 1) : problem(q));
+    await ctl(j.id, a.v === 'cancel' ? 'cancel' : 'answer', { choice: a.v, all: a.checked, text: a.text });
     asked.delete(j.id);
   });
 }

@@ -44,7 +44,7 @@ pub fn read(p: &Path, k: Kind) -> Option<String> {
 
 fn office(p: &Path) -> Option<String> {
     let mut z = zip::ZipArchive::new(std::io::BufReader::new(File::open(p).ok()?)).ok()?;
-    let names: Vec<String> = z.file_names().map(String::from).collect();
+    let names: Vec<String> = z.file_names().flatten().map(|n| n.into_owned()).collect();
     let mut out = String::new();
     for n in names {
         let sheet = n.starts_with("xl/worksheets/") && n.ends_with(".xml");

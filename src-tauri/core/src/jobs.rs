@@ -17,6 +17,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
 use std::sync::{Arc, Condvar, Mutex};
 
+mod arch;
+
 #[derive(Clone, Copy, PartialEq, Debug, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Status {
@@ -77,6 +79,8 @@ pub struct Job {
     src: Vec<PathBuf>,
     dst: Option<PathBuf>,
     undo: Option<Undo>,
+    /// How to make an archive. Never shown, because a password may be in it.
+    opts: Value,
     st: Mutex<State>,
     cv: Condvar,
     paused: AtomicBool,
@@ -193,9 +197,10 @@ impl Jobs {
     }
 
     /// Copies and moves wait for each other, because two at once make a disk slower, not faster.
-    pub fn start(self: &Arc<Self>, op: &str, src: Vec<PathBuf>, dst: Option<PathBuf>) -> Res<u64> {
-        let transfer = op == "copy" || op == "move";
-        if !transfer && op != "trash" && op != "delete" {
+    pub fn start(self: &Arc<Self>, op: &str, src: Vec<PathBuf>, dst: Option<PathBuf>, opts: Value) -> Res<u64> {
+        let transfer = op == "copy" || op == "move" || op == "extract";
+        let pack = op == "compress";
+        if !transfer && !pack && op != "trash" && op != "delete" {
             return Err(Fail::new("args", op));
         }
         if src.is_empty() || src.iter().any(|p| !p.is_absolute() || p.file_name().is_none()) {
@@ -207,10 +212,17 @@ impl Jobs {
                 return Err(Fail::at("notfound", d));
             }
         }
-        Ok(self.spawn(op, src, dst, None, transfer))
+        if pack {
+            let d = dst.as_ref().ok_or_else(|| Fail::new("args", "dst"))?;
+            check_name(&d.file_name().unwrap_or_default().to_string_lossy())?;
+            if !d.parent().is_some_and(|p| p.is_dir()) {
+                return Err(Fail::at("notfound", d.parent().unwrap_or(d)));
+            }
+        }
+        Ok(self.spawn(op, src, dst, None, opts, transfer || pack))
     }
 
-    fn spawn(self: &Arc<Self>, op: &str, src: Vec<PathBuf>, dst: Option<PathBuf>, undo: Option<Undo>, queued: bool) -> u64 {
+    fn spawn(self: &Arc<Self>, op: &str, src: Vec<PathBuf>, dst: Option<PathBuf>, undo: Option<Undo>, opts: Value, queued: bool) -> u64 {
         let id = self.next.fetch_add(1, SeqCst);
         let job = Arc::new(Job {
             id,
@@ -218,6 +230,7 @@ impl Jobs {
             src,
             dst,
             undo,
+            opts,
             st: Mutex::new(State {
                 status: Status::Queued,
                 total_b: 0,
@@ -296,7 +309,7 @@ impl Jobs {
             return Err(Fail::new("busy", ""));
         }
         let u = list.lock().unwrap().pop().ok_or_else(|| Fail::new(if op == "undo" { "noundo" } else { "noredo" }, ""))?;
-        Ok(self.spawn(op, vec![], None, Some(u), false))
+        Ok(self.spawn(op, vec![], None, Some(u), Value::Null, false))
     }
 
     pub fn control(&self, id: u64, action: &str, a: &Value) -> Res<()> {
@@ -313,7 +326,11 @@ impl Jobs {
                     j.cancel.store(true, SeqCst);
                 } else {
                     let all = a.get("all").and_then(|v| v.as_bool()).unwrap_or(false);
-                    j.st.lock().unwrap().answer = Some((c.into(), all));
+                    let c = match (c, a.get("text").and_then(|v| v.as_str())) {
+                        ("password", Some(t)) => format!("pw:{t}"),
+                        _ => c.to_string(),
+                    };
+                    j.st.lock().unwrap().answer = Some((c, all));
                 }
             }
             "dismiss" => {
@@ -353,6 +370,8 @@ impl Jobs {
         keep_awake(true);
         let end = match job.op.as_str() {
             "copy" | "move" => r.transfer(),
+            "extract" => r.extract(),
+            "compress" => r.compress(),
             "trash" => r.trash(),
             "delete" => r.delete_all(),
             _ => r.undo(),

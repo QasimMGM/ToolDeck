@@ -6,10 +6,10 @@ import { DEFAULTS, keyOf, pretty, combo, setKey, resetKeys, actionFor } from './
 import * as files from './files.js';
 import { icons } from './marks.js';
 
-export const VERSION = '0.2.1';
+export const VERSION = '0.3.0';
 export const TOOLS = { tools: ['rename', 'attr', 'zip', 'conv', 'sync', 'unlock'], space: ['size', 'dup', 'clean', 'empty'], system: ['info', 'drv', 'apps', 'boot', 'disk'], protect: ['vault', 'shred', 'undel', 'hash'] };
 
-const tool = k => (k === 'files' ? `<button class="tl" data-go="files"><b>${esc(t('t_files'))}</b><span>${esc(t('d_files'))}</span></button>` : `<div class="tl off"><b>${esc(t('t_' + k))}<em>${esc(t('soon'))}</em></b><span>${esc(t('d_' + k))}</span></div>`);
+const tool = k => (k === 'files' || k === 'zip' ? `<button class="tl" data-go="files"><b>${esc(t('t_' + k))}</b><span>${esc(t('d_' + k))}</span></button>` : `<div class="tl off"><b>${esc(t('t_' + k))}<em>${esc(t('soon'))}</em></b><span>${esc(t('d_' + k))}</span></div>`);
 export function home(go) {
   const e = el(`<div class="page"><div class="wrap"><div class="hh"><h1>${esc(t('allTools'))}</h1><input type="text" placeholder="${esc(t('findTool'))}" aria-label="${esc(t('findTool'))}"></div><div class="grps"></div></div></div>`);
   const draw = () => {
@@ -43,7 +43,7 @@ export function settings(redraw) {
     box.append(c);
     seg(t('atStart'), 'start', [['pc', t('pc')], ['last', t('lastTabs')]]);
   } else if (part === 'files') { tick('foldersFirst', t('foldersFirst')); tick('ext', t('showExt')); tick('hidden', t('hidden')); tick('dirSize', t('dirSize')); tick('colorExp', t('colorExp'), () => icons(Object.keys(S.colors))); tick('askTrash', t('askTrash')); indexRow(box); } else if (part === 'keys') keysPage(box);
-  else box.append(el(`<div class="abt">${logo(92)}<div><h2>ToolDeck</h2><p>${esc(t('aboutT'))}</p><p>${esc(t('version', VERSION))}</p><p dir="ltr">© QasimMGM</p></div><p class="os">${esc(t('openSrc'))}: <bdi dir="ltr">Tauri, windows-rs, trash-rs, encoding_rs, memchr, zip (MIT / Apache 2.0), PDF.js (Apache 2.0), IBM Plex Sans Arabic (OFL 1.1)</bdi></p></div>`));
+  else box.append(el(`<div class="abt">${logo(92)}<div><h2>ToolDeck</h2><p>${esc(t('aboutT'))}</p><p>${esc(t('version', VERSION))}</p><p dir="ltr">© QasimMGM</p></div><p class="os">${esc(t('openSrc'))}: <bdi dir="ltr">Tauri, windows-rs, trash-rs, encoding_rs, memchr, zip, sevenz-rust2, lzma-rust2, tar, flate2, bzip2, zstd (MIT / Apache 2.0 / BSD), UnRAR © Alexander Roshal, PDF.js (Apache 2.0), IBM Plex Sans Arabic (OFL 1.1)</bdi></p></div>`));
   return e;
 }
 function keysPage(box) {

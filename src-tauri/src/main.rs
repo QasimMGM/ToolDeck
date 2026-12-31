@@ -53,6 +53,28 @@ fn on_window_thread(_: &AppHandle, what: &str, _: &[PathBuf], _: bool) -> Result
     Err(Fail::new("unknown", what))
 }
 
+/// The Windows dialog that chooses a folder.
+#[tauri::command]
+async fn pick_folder(app: AppHandle, start: String) -> Result<Option<PathBuf>, Fail> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let h = app.clone();
+    app.run_on_main_thread(move || {
+        #[cfg(windows)]
+        let r = {
+            let hwnd = h.get_webview_window("main").and_then(|w| w.hwnd().ok()).map_or(0, |h| h.0 as isize);
+            tdcore::win::pick_folder(std::path::Path::new(&start), hwnd)
+        };
+        #[cfg(not(windows))]
+        let r = { let _ = (&h, start); Ok(None) };
+        let _ = tx.send(r);
+    })
+    .map_err(|e| Fail::new("other", &e.to_string()))?;
+    tauri::async_runtime::spawn_blocking(move || rx.recv())
+        .await
+        .map_err(|e| Fail::new("other", &e.to_string()))?
+        .map_err(|e| Fail::new("other", &e.to_string()))?
+}
+
 /// A folder given on the command line opens at start.
 #[tauri::command]
 fn start_path() -> Option<String> {
@@ -128,7 +150,7 @@ fn main() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![call, shell, start_path])
+        .invoke_handler(tauri::generate_handler![call, shell, pick_folder, start_path])
         .run(tauri::generate_context!())
         .expect("ToolDeck could not start");
 }

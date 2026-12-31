@@ -1,12 +1,13 @@
 import { t, count, countOf, errText, rtl } from './i18n.js';
 import { $, $$, esc, el, ic, folderSvg, join, parent, base, crumbs, samePath, inside, bytes, nm, ltr, clamp } from './util.js';
-import { call, shell, win } from './platform.js';
+import { call, shell, win, pickFolder } from './platform.js';
 import { S, save, set } from './store.js';
 import { shown } from './keys.js';
 import { Pane } from './pane.js';
 import { Panel, Look } from './preview.js';
 import * as jobs from './jobs.js';
 import { COLORS, colorOf, setColor, follow, isFav, addFavs, dropFav, upFav } from './marks.js';
+import { isArchive, askCompress } from './archive.js';
 import { menu, menuAt, dialog, toast, modal } from './ui.js';
 
 export const tabs = [];
@@ -47,7 +48,7 @@ export async function init(goSection) {
   side = $('.side', root); mid = $('.panes', root); bar = $('.bar', root); tools = $('.tb', root); drawTools();
   panel = new Panel(); $('.fmid', root).append(panel.el);
   widths(); grips();
-  jobs.init({ finished });
+  jobs.init({ finished, packed });
   await loadPlaces();
   win.onDrop(outside);
   addEventListener('focus', () => { woke = performance.now(); if (root.isConnected) visible().forEach(p => (p.listed ? !p.renaming && p.load(false) : p.load(true))); });
@@ -193,13 +194,24 @@ export function toggleSplit() {
 export function togglePanel() { set({ preview: !S.preview }); update(true); }
 
 // ---- buttons above the files
-const TOOLBAR = [['mkdir', 'mkdirI'], 0, ['undo'], ['redo'], ['refresh'], 0, ['cut', 'cutI'], ['copy', 'copyI'], ['paste', 'pasteI'], 0, ['rename', 'edit'], ['del', 'trash'], 0, ['selectAll', 'all'], ['selectNone', 'noneI'], ['invert', 'inv'], 1, ['split'], ['pane']];
+const TOOLBAR = [['mkdir', 'mkdirI'], 0, ['undo'], ['redo'], ['refresh'], 0, ['cut', 'cutI'], ['copy', 'copyI'], ['paste', 'pasteI'], 0, ['rename', 'edit'], ['del', 'trash'], 0, ['selectAll', 'all'], ['selectNone', 'noneI'], ['invert', 'inv'], 2, 1, ['split'], ['pane']];
 function drawTools() {
-  tools.innerHTML = TOOLBAR.map(x => (x === 0 ? '<i class="tsep"></i>' : x === 1 ? '<span class="grow"></span>' : `<button class="ib" data-a="${x[0]}" ${x[0] === 'pane' ? 'data-flip' : ''} data-tip="${esc(t(x[0]))} ${shown(x[0])}" aria-label="${esc(t(x[0]))}">${ic(x[1] || x[0], 19)}</button>`)).join('');
+  tools.innerHTML = TOOLBAR.map(x => (x === 0 ? '<i class="tsep"></i>' : x === 1 ? '<span class="grow"></span>' : x === 2 ? '<span class="tctx" hidden></span>' : `<button class="ib" data-a="${x[0]}" ${x[0] === 'pane' ? 'data-flip' : ''} data-tip="${esc(t(x[0]))} ${shown(x[0])}" aria-label="${esc(t(x[0]))}">${ic(x[1] || x[0], 19)}</button>`)).join('');
   tools.setAttribute('aria-label', t('files'));
-  for (const b of $$('button', tools)) b.onclick = () => run(b.dataset.a);
+  zone = ''; for (const b of $$('button', tools)) b.onclick = () => run(b.dataset.a);
+}
+// The coloured part changes with what is selected.
+let zone = '';
+const allArchives = p => p.selected().length > 0 && p.selected().every(i => !(i.f & 1) && isArchive(i.n));
+function drawZone(p) {
+  const k = !p.listed || !p.sel.size ? '' : allArchives(p) ? 'zip' : 'any';
+  if (k === zone) return;
+  zone = k; const e = $('.tctx', tools); e.hidden = !k;
+  e.innerHTML = (k === 'zip' ? [['extract', 'extractI'], ['extractTo', 'extractTo']] : k ? [['compress', 'packI']] : []).map(([a, i]) => `<button data-a="${a}" data-tip="${esc(t(a + 'T'))}">${ic(i, 18)}<span>${esc(t(a))}</span></button>`).join('');
+  for (const b of $$('button', e)) b.onclick = () => run(b.dataset.a);
 }
 function markTools() {
+  drawZone(pane());
   const p = pane(), n = p.sel.size, all = p.vis.length, off = { mkdir: !p.path || !!p.res, undo: !undos.n, redo: !undos.redo, cut: !n, copy: !n, paste: !p.path || !!p.res, rename: n !== 1, del: !n, selectAll: !p.listed || n === all, selectNone: !n, invert: !p.listed || !all };
   for (const b of $$('button', tools)) {
     const a = b.dataset.a; b.disabled = !!off[a];
@@ -266,6 +278,24 @@ async function newFolder() {
     await p.load(false); p.selectNames([base(x)]); refreshOthers(); undoState(); p.rename(base(x));
   } catch (f) { host.error(f); }
 }
+/** Next to the archive, or in a folder that the user chooses. */
+async function extract(choose) {
+  const p = pane(), v = p.paths(); if (!v.length || !allArchives(p)) return;
+  if (choose) { let d; try { d = await pickFolder(p.path || parent(v[0])); } catch (f) { return host.error(f); } if (d) jobs.start('extract', v, d); return; }
+  const by = new Map(); for (const x of v) by.set(parent(x), [...(by.get(parent(x)) || []), x]);
+  for (const [d, list] of by) jobs.start('extract', list, d);
+}
+async function compress() {
+  const p = pane(), v = p.paths(); if (!p.listed || !v.length) return;
+  const a = await askCompress(v, p.res ? parent(v[0]) : p.path, !!(p.selected()[0].f & 1));
+  if (a) jobs.start('compress', v, a.dst, a.opts);
+}
+/** The result is on the screen already, or the message leads to it. */
+function packed(j) {
+  if (!j.made.length) return;
+  const d = parent(j.made[0]), here = visible().some(x => x.path && !x.res && samePath(x.path, d));
+  if (!here) toast(t(j.op === 'extract' ? 'extracted' : 'packed', '\u2068' + base(j.made[0]) + '\u2069'), [t('openPlace'), () => pane().nav(d, { select: j.made.map(base) })]);
+}
 function toOther(op) { const o = other(); if (o?.path) jobs.start(op, pane().paths(), o.path); }
 function refreshOthers() { visible().forEach(p => p !== pane() && p.listed && p.load(false)); }
 
@@ -274,7 +304,7 @@ async function finished(j) {
   undoState(); if (panel.dir) panel.drop();
   await Promise.all(visible().map(p => (p.listed && !p.renaming ? p.load(false) : null)));
   const back = j.op === 'undo' || j.op === 'redo';
-  if (j.made.length && (j.op === 'copy' || j.op === 'move' || back)) {
+  if (j.made.length && (j.op === 'copy' || j.op === 'move' || j.op === 'extract' || j.op === 'compress' || back)) {
     const d = parent(j.made[0]), p = visible().find(x => x.path && !x.res && samePath(x.path, d));
     if (p && !(other() && !back && p !== pane())) p.selectNames(j.made.filter(m => samePath(parent(m), d)).map(base));
   }
@@ -292,7 +322,7 @@ export function run(a) {
     look: () => { if (p.listed && p.focus >= 0 && p.vis[p.focus]) { if (!p.sel.has(p.vis[p.focus].n) || p.sel.size > 1) p.pick(p.focus); look = new Look(p, it => openItem(p, it)); } },
     copy: () => clip(false), cut: () => clip(true), paste: () => paste(), toOther: () => toOther('copy'), moveOther: () => toOther('move'), undo: () => jobs.undo(), redo: () => jobs.redo(),
     rename: () => { if (p.listed && p.focus >= 0 && p.sel.size) p.rename(); }, mkdir: newFolder, del: () => remove(false), delForever: () => remove(true),
-    selectAll: () => p.listed && p.all(), selectNone: () => p.clearSel(), invert: () => p.listed && p.invert(), copyPath: () => copyPath(), props: () => { const x = p.listed ? p.paths()[0] || p.path : p.pcSel; if (x) sh('properties', [x]); },
+    selectAll: () => p.listed && p.all(), selectNone: () => p.clearSel(), invert: () => p.listed && p.invert(), copyPath: () => copyPath(), extract: () => extract(), extractTo: () => extract(true), compress, props: () => { const x = p.listed ? p.paths()[0] || p.path : p.pcSel; if (x) sh('properties', [x]); },
     v_details: () => view('details'), v_icons: () => view('icons'), v_thumbs: () => view('thumbs'), hidden: () => { set({ hidden: !S.hidden }); rebuild(); update(); visible().forEach(q => q.res && q.runFind()); },
   }[a];
   if (!f) return false;
@@ -327,6 +357,7 @@ function itemMenu(p, e, i) {
     p.res && one && { t: t('openPlace'), i: 'files', on: () => p.nav(parent(v[0]), { select: [base(v[0])] }) },
     dir && { t: t('openTab'), i: 'plus', on: () => add(v[0]) }, dir && o && { t: t('openOther'), i: 'split', on: () => o.nav(v[0]) },
     one && !dir && { t: t('openWith'), on: () => sh('open_with', v) }, one && { t: t('look'), i: 'search', k: shown('look'), on: () => run('look') }, '-',
+    ...(allArchives(p) ? [{ t: t('extract'), i: 'extractI', on: () => extract() }, { t: t('extractTo'), i: 'extractTo', on: () => extract(true) }] : []), { t: t('compressD'), i: 'packI', on: compress }, '-',
     { t: t('cut'), i: 'cutI', k: shown('cut'), on: () => clip(true) }, { t: t('copy'), i: 'copyI', k: shown('copy'), on: () => clip(false) }, dir && { t: t('paste'), i: 'pasteI', on: () => paste(v[0]) },
     o?.path && '-', o?.path && { t: t('toOther'), i: 'split', k: shown('toOther'), on: () => toOther('copy') }, o?.path && { t: t('moveOther'), k: shown('moveOther'), on: () => toOther('move') }, '-',
     one && { t: t('rename'), i: 'edit', k: shown('rename'), on: () => p.rename() }, { t: t('del'), i: 'trash', k: shown('del'), on: () => remove(false) }, { t: t('delForever'), k: shown('delForever'), on: () => remove(true) }, '-',

@@ -351,6 +351,30 @@ unsafe fn same_parent(paths: &[PathBuf], first: &Path) -> Res<(IShellFolder, Vec
     }
 }
 
+/// The Windows dialog that chooses a folder. `None` when the user closes it.
+pub fn pick_folder(start: &Path, hwnd: isize) -> Res<Option<PathBuf>> {
+    unsafe {
+        let run = || -> windows::core::Result<Option<PathBuf>> {
+            let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
+            d.SetOptions(d.GetOptions()? | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR)?;
+            let w = shell_path(start);
+            if let Ok(i) = SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(w.as_ptr()), None) {
+                let _ = d.SetFolder(&i);
+            }
+            match d.Show(if hwnd == 0 { None } else { Some(HWND(hwnd as *mut _)) }) {
+                Err(e) if e.code().0 as u32 == 0x8007_04C7 => return Ok(None), // closed by the user
+                r => r?,
+            }
+            let name = d.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
+            let p = PathBuf::from(String::from_utf16_lossy(name.as_wide()));
+            CoTaskMemFree(Some(name.0 as *const _));
+            Ok(Some(p))
+        };
+        com_init();
+        run().map_err(bad(start))
+    }
+}
+
 /// Must run on the window's own thread.
 pub fn properties(p: &Path, hwnd: isize) -> Res<()> {
     let w = shell_path(p);

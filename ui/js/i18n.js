@@ -82,6 +82,14 @@ const S = {
   left: ['بقي {0}', '{0} left'], sec: ['{0} ث', '{0} s'], minU: ['{0} د', '{0} min'], hourU: ['{0} س', '{0} h'],
   doneFail: ['انتهت العملية وتعذر {0}', 'Finished, but {0} failed'], cancelled: ['أُلغيت العملية', 'Cancelled'],
   trashed: ['نُقل {0} إلى سلة المحذوفات', '{0} moved to the Recycle Bin'], undone: ['تم التراجع', 'Undone'], redone: ['تمت الإعادة', 'Done again'], goneT: ['حُذف {0} نهائياً', '{0} permanently deleted'], showList: ['عرض التفاصيل', 'Show details'],
+  // archives
+  extract: ['فك الضغط هنا', 'Extract here'], extractTo: ['فك الضغط إلى…', 'Extract to…'], compress: ['ضغط', 'Compress'], compressD: ['ضغط…', 'Compress…'],
+  extractT: ['فك الضغط في هذا المجلد', 'Extract into this folder'], extractToT: ['فك الضغط إلى مجلد تختاره', 'Extract into a folder you choose'], compressT: ['ضغط المحدد إلى ZIP أو 7z', 'Compress the selected items to ZIP or 7z'],
+  j_extract: ['فك ضغط {0}', 'Extracting {0}'], j_compress: ['ضغط {0}', 'Compressing {0}'], extracted: ['تم فك ضغط {0}', '{0} extracted'], packed: ['تم إنشاء {0}', '{0} created'],
+  packT: ['ضغط {0}', 'Compress {0}'], saveIn: ['الحفظ في', 'Save in'], password: ['كلمة السر', 'Password'], optional: ['اختيارية', 'Optional'], showPw: ['إظهار كلمة السر', 'Show the password'], pick: ['اختيار مجلد', 'Choose a folder'], archive: ['ملفات', 'Archive'],
+  moreOpt: ['خيارات أكثر', 'More options'], lessOpt: ['خيارات أقل', 'Fewer options'], level: ['مستوى الضغط', 'Compression'], lvFast: ['سريع', 'Fast'], lvNormal: ['عادي', 'Normal'], lvSmall: ['أصغر حجم', 'Smallest'],
+  pwNeed: ['الملف محمي بكلمة سر', 'This archive needs a password'], pwWrong: ['كلمة السر غير صحيحة، حاول مرة أخرى', 'Wrong password, try again'], goOnB: ['متابعة', 'Continue'],
+  nFiles: ['الملفات: {0}', '{0} files'], nFile: ['ملف واحد', '1 file'], zipEmpty: ['لا يوجد شيء في الداخل', 'Nothing inside'], unpacked: ['بعد الفك', 'Unpacked'], protectedK: ['الحماية', 'Protection'], byPw: ['بكلمة سر', 'Password'],
   // questions
   q_conf: ['يوجد ملف بالاسم نفسه', 'A file with this name is already here'], q_confD: ['يوجد مجلد أو ملف مختلف بالاسم نفسه', 'A different kind of item has this name'],
   incoming: ['الملف القادم', 'Incoming file'], existing: ['الملف الموجود', 'Existing file'], newer: ['الأحدث', 'Newer'], larger: ['الأكبر', 'Larger'],
@@ -101,6 +109,9 @@ const S = {
   e_nobin: ['لا يمكن نقله إلى سلة المحذوفات (قد يكون أكبر من سعتها أو على قرص بلا سلة)، فبقي في مكانه. لحذفه استخدم الحذف النهائي.', 'It can not go to the Recycle Bin (it may be too large, or the drive has no bin), so it was left in place. Use permanent delete instead.'],
   e_nooffice: ['المعاينة تحتاج برنامج Office المناسب على هذا الكمبيوتر', 'The preview needs the matching Office program on this computer'], e_previewfail: ['تعذر على Office فتح هذا الملف للمعاينة', 'Office could not open this file for the preview'], e_previewslow: ['استغرق Office وقتاً طويلاً، فتوقفت المعاينة', 'Office took too long, so the preview was stopped'],
   e_previewbig: ['الملف كبير على المعاينة', 'This file is too large to preview'], e_previewlocked: ['الملف محمي بكلمة سر', 'This file needs a password'],
+  e_notarchive: ['ليس ملفاً مضغوطاً يعرفه البرنامج', 'Not an archive that this program knows'], e_damaged: ['تالف أو ناقص', 'Damaged or incomplete'], e_needpw: ['الأسماء مخفية بكلمة سر', 'The names are hidden behind a password'], e_badpw: ['كلمة السر غير صحيحة', 'Wrong password'],
+  e_novolume: ['جزء من الملف المضغوط غير موجود في المجلد', 'A part of this archive is missing from the folder'], e_unsupported: ['طريقة ضغط غير مدعومة', 'This compression method is not supported'], e_nomemory: ['يحتاج ذاكرة أكبر من المتاح', 'It needs more memory than is available'],
+  e_escape: ['مرفوض: يحاول الكتابة خارج مجلد الفك', 'Refused: it tries to write outside the folder'], e_link: ['رابط، وتُترك الروابط لأسباب أمنية', 'A link; links are left out for safety'],
   e_clipboard: ['الحافظة مشغولة ببرنامج آخر', 'Another program is using the clipboard'], e_other: ['حدث خطأ', 'Something went wrong'],
   // settings
   general: ['عام', 'General'], keys: ['الاختصارات', 'Shortcuts'], about: ['حول', 'About'], lang: ['اللغة', 'Language'], theme: ['المظهر', 'Theme'], color: ['اللون', 'Colour'], blue: ['أزرق', 'Blue'], violet: ['بنفسجي', 'Violet'], copper: ['نحاسي', 'Copper'], graphite: ['رمادي داكن', 'Graphite'], light: ['فاتح', 'Light'], dark: ['داكن', 'Dark'], auto: ['حسب ويندوز', 'Same as Windows'],

@@ -1,6 +1,7 @@
 //! ToolDeck file engine: everything that touches the disk lives here, with no UI in it.
 //! The desktop program and the tests both talk to it through `Engine::call`.
 
+pub mod archive;
 pub mod content;
 pub mod err;
 pub mod find;
@@ -79,7 +80,12 @@ impl Engine {
                 let op = s(a, "op")?;
                 let src = paths(a, "src")?;
                 let dst = a.get("dst").and_then(|v| v.as_str()).map(PathBuf::from);
-                json!(self.jobs.start(op, src, dst)?)
+                json!(self.jobs.start(op, src, dst, a.get("opts").cloned().unwrap_or(Value::Null))?)
+            }
+            "archive_list" => archive::list(Path::new(s(a, "path")?), a.get("password").and_then(|v| v.as_str()), 5000)?,
+            "free_name" => {
+                let p = fsutil::free_name(Path::new(s(a, "dir")?), s(a, "name")?, false);
+                json!(p.file_name().unwrap_or_default().to_string_lossy())
             }
             "jobs" => self.jobs.status(),
             "job_ctl" => {

@@ -78,14 +78,20 @@ export function movable(box, handle) {
 }
 
 // ---- dialogs. No X in the corner: each has its own closing button.
-/** buttons: [[value, text, 'main'|'danger'|'start'?]]. Resolves to {v, checked}. Esc gives `esc`; `focus` is the button that Enter presses. */
-export function dialog({ title, body = '', buttons, check, esc: escV = 'cancel', wide, focus }) {
+/** buttons: [[value, text, 'main'|'danger'|'start'?]]. Resolves to {v, checked}. Esc gives `esc`; `focus` is the button that Enter presses,
+ * or 'input' for the first field. `setup(d)` prepares the fields; `valid(v, d)` may refuse to close. */
+export function dialog({ title, body = '', buttons, check, esc: escV = 'cancel', wide, focus, setup, valid }) {
   return new Promise(res => {
     const back = document.activeElement;
     const d = el(`<div class="veil"><div class="dlg ${wide ? 'wide' : ''}" role="dialog" aria-modal="true" aria-label="${esc(title)}"><h2>${esc(title)}</h2><div class="db">${body}</div>
       ${check ? `<label class="chk"><input type="checkbox">${esc(check)}</label>` : ''}<div class="df"></div></div></div>`);
     const f = $('.df', d);
-    const end = v => { const checked = !!$('.chk input', d)?.checked; d.remove(); back?.focus?.(); res({ v, checked }); };
+    let busy = false;
+    const end = async v => {
+      if (busy) return;
+      if (valid && v !== escV) { busy = true; const ok = await valid(v, d); busy = false; if (!ok || !d.isConnected) return; }
+      const checked = !!$('.chk input', d)?.checked; d.remove(); back?.focus?.(); res({ v, checked });
+    };
     for (const [v, text, cls = ''] of buttons) {
       const b = el(`<button class="btn ${cls}">${esc(text)}</button>`);
       b.onclick = () => end(v); b.dataset.v = v;
@@ -96,15 +102,17 @@ export function dialog({ title, body = '', buttons, check, esc: escV = 'cancel',
     d.addEventListener('mousedown', e => { if (!e.target.closest('button,input')) e.preventDefault(); });
     d.addEventListener('keydown', e => {
       if (e.key === 'Escape') { e.preventDefault(); end(escV); }
+      if (e.key === 'Enter' && e.target.matches('input:not([type=checkbox])')) { e.preventDefault(); $('.main', f)?.click(); }
       if (e.key === 'Tab') {
-        const v = $$('button,input', d), i = v.indexOf(document.activeElement);
+        const v = $$('button,input', d).filter(x => x.offsetParent), i = v.indexOf(document.activeElement);
         e.preventDefault(); v[(i + (e.shiftKey ? v.length - 1 : 1)) % v.length].focus();
       }
       e.stopPropagation();
     });
     document.body.append(d);
     movable($('.dlg', d), $('h2', d));
-    ((focus && $(`[data-v=${focus}]`, f)) || $('.main', f) || $('.btn', f)).focus();
+    setup?.(d);
+    ((focus && (focus === 'input' ? $('.db input', d) : $(`[data-v=${focus}]`, f))) || $('.main', f) || $('.btn', f)).focus();
   });
 }
 export const modal = () => $('.veil') || $('#look');

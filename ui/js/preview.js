@@ -5,6 +5,7 @@ import { call, fileUrl, thumbUrl } from './platform.js';
 import { Sizes, sizeText } from './sizes.js';
 import { colorOf } from './marks.js';
 import { font } from './fonts.js';
+import { isArchive, contents } from './archive.js';
 
 let pdfjs;
 export async function pdfLib() {
@@ -33,6 +34,7 @@ export function show(box, path, it, { big = false, info = () => {} } = {}) {
     }
   }
   else if (kindOf(it.n) === 'font') font(box, path, it, big, info, () => dead, thumb);
+  else if (isArchive(it.n)) contents(box, path, info, () => dead, say);
   else if (isOffice(it.n)) {
     say(t('officeWait'));
     // Office starts only when the user stays on the file.

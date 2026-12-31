@@ -1,4 +1,5 @@
 src-tauri/target/
 src-tauri/core/target/
+src-tauri/sfx/target/
 src-tauri/gen/
 node_modules/
